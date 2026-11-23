@@ -177,6 +177,7 @@ class SceneTreeEditor : public Control {
 	bool can_open_instance;
 	bool updating_tree = false;
 	bool show_enabled_subscene = false;
+	bool show_all_subscene_nodes = false;
 	bool is_scene_tree_dock = false;
 
 	void _edited();
@@ -264,6 +265,7 @@ public:
 	TreeItem *get_node_item(Node *p_node) const;
 
 	void set_show_enabled_subscene(bool p_show) { show_enabled_subscene = p_show; }
+	void set_show_all_subscene_nodes(bool p_show) { show_all_subscene_nodes = p_show; }
 	void set_valid_types(const Vector<StringName> &p_valid);
 	void clear_cache();
 

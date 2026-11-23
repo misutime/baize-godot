@@ -72,9 +72,10 @@ private:
 	bool is_committing = false;
 	int next_document_history = -100;
 	int active_document_history = INVALID_HISTORY;
+	bool include_global_history = false;
 	HashMap<ObjectID, int> document_objects;
 
-	History *_get_newest_undo();
+	History *_get_history_for_command(bool p_redo);
 
 protected:
 	static void _bind_methods();
@@ -89,7 +90,7 @@ public:
 	int create_document_history();
 	void register_document_object(Object *p_object, int p_history);
 	void remove_document_history(int p_history);
-	void set_active_document_history(int p_history);
+	void set_active_document_history(int p_history, bool p_include_global = false);
 	int get_active_document_history() const { return active_document_history; }
 	UndoRedo *get_history_undo_redo(int p_idx) const;
 	int get_history_id_for_object(Object *p_object) const;

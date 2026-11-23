@@ -400,7 +400,7 @@ void SceneTreeEditor::_update_node_subtree(Node *p_node, TreeItem *p_parent, boo
 	bool part_of_subscene = false;
 
 	if (!display_foreign && p_node->get_owner() != get_scene_node() && p_node != get_scene_node()) {
-		if ((show_enabled_subscene || can_open_instance) && p_node->get_owner() && (get_scene_node()->is_editable_instance(p_node->get_owner()))) {
+		if (p_node->get_owner() && (show_all_subscene_nodes || ((show_enabled_subscene || can_open_instance) && get_scene_node()->is_editable_instance(p_node->get_owner())))) {
 			part_of_subscene = true;
 			// Allow.
 		} else {

@@ -21690,12 +21690,6 @@ msgstr "请启用动画工作区插件以导入外部 GLB 资产。未复制任�
 msgid "Enable the Animation Workbench plugin to update a SKMesh."
 msgstr "请启用动画工作区插件以更新 SKMesh。"
 
-msgid "An animation tree has unsaved changes."
-msgstr "动画树有未保存的修改。"
-
-msgid "Save the current animation tree before continuing?"
-msgstr "保存当前动画树后继续？"
-
 msgid "Cannot save '%s': %s"
 msgstr "无法保存“%s”：%s"
 
@@ -21920,45 +21914,6 @@ msgstr "根据各动画的关键帧时间自动判断采样率。无法判断时
 msgid "Choose an existing skeleton or create a new skeleton."
 msgstr "请选择已有骨骼或创建新骨骼。"
 
-msgid "Embedded in Scene"
-msgstr "场景内嵌"
-
-msgid "Shared Animation Graph"
-msgstr "共享动画图"
-
-msgid "Choose Shared Graph..."
-msgstr "选择共享动画图…"
-
-msgid "Save as Shared Graph..."
-msgstr "保存为共享动画图…"
-
-msgid "Make Embedded Copy"
-msgstr "转为内嵌副本"
-
-msgid "Animation Graph"
-msgstr "动画图"
-
-msgid "Edit Animation Graph"
-msgstr "编辑动画图"
-
-msgid "Change Animation Graph Binding"
-msgstr "更改动画图引用"
-
-msgid "Set Animation Graph Skeleton"
-msgstr "设置动画图骨骼"
-
-msgid "Open the graph from an AnimationTree node to change its binding."
-msgstr "请从 AnimationTree 节点打开动画图后更改引用。"
-
-msgid "The shared graph must use the same skeleton, and the owning scene must be saved."
-msgstr "共享动画图需要使用相同骨骼，请先保存所属场景。"
-
-msgid "Could not save the shared animation graph."
-msgstr "共享动画图保存失败。"
-
-msgid "Could not save the embedded animation graph."
-msgstr "内嵌动画图保存失败。"
-
 msgid "Pin Tab"
 msgstr "固定标签"
 
@@ -21991,18 +21946,6 @@ msgstr "仅循环预览，不修改片段。"
 
 msgid "Choose SKMesh..."
 msgstr "选择 SKMesh…"
-
-msgid "Choose from SKMesh..."
-msgstr "从 SKMesh 选择…"
-
-msgid "Choose SKMesh Instance"
-msgstr "选择 SKMesh 实例"
-
-msgid "Bind Animation Player"
-msgstr "绑定动画播放器"
-
-msgid "No SKMesh instances with an AnimationPlayer in this scene."
-msgstr "此场景中没有带 AnimationPlayer 的 SKMesh 实例。"
 
 msgid "No matching SKMesh in this project"
 msgstr "项目中还没有使用该骨骼的 SKMesh"

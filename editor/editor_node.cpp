@@ -6674,8 +6674,6 @@ Ref<Texture2D> EditorNode::get_custom_resource_file_icon(const String &p_path, c
 		return get_class_icon(SNAME("SKAnimation"), p_fallback);
 	} else if (extension == "skmesh") {
 		return get_class_icon(SNAME("SKMesh"), p_fallback);
-	} else if (extension == "animtree") {
-		return get_class_icon(SNAME("SKAnimationTree"), p_fallback);
 	}
 	return nullptr;
 }

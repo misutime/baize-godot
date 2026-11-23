@@ -49,6 +49,14 @@ int EditorUndoRedoManager::create_document_history() {
 }
 
 void EditorUndoRedoManager::register_document_object(Object *p_object, int p_history) {
+	if (p_history == GLOBAL_HISTORY) {
+		Resource *resource = Object::cast_to<Resource>(p_object);
+		if (resource && !resource->get_path().is_empty()) {
+			// A saved external resource and its subresources already resolve to global history.
+			document_objects.erase(p_object->get_instance_id());
+			return;
+		}
+	}
 	document_objects[p_object->get_instance_id()] = p_history;
 }
 
@@ -56,9 +64,10 @@ void EditorUndoRedoManager::remove_document_history(int p_history) {
 	discard_history(p_history);
 }
 
-void EditorUndoRedoManager::set_active_document_history(int p_history) {
-	if (active_document_history != p_history) {
+void EditorUndoRedoManager::set_active_document_history(int p_history, bool p_include_global) {
+	if (active_document_history != p_history || include_global_history != p_include_global) {
 		active_document_history = p_history;
+		include_global_history = p_include_global;
 		emit_signal(SNAME("history_changed"));
 	}
 }
@@ -343,15 +352,8 @@ bool EditorUndoRedoManager::is_committing_action() const {
 }
 
 bool EditorUndoRedoManager::undo() {
-	if (!has_undo()) {
-		return false;
-	}
-
-	History *selected_history = _get_newest_undo();
-	if (selected_history) {
-		return undo_history(selected_history->id);
-	}
-	return false;
+	History *history = _get_history_for_command(false);
+	return history && undo_history(history->id);
 }
 
 bool EditorUndoRedoManager::undo_history(int p_id) {
@@ -370,44 +372,8 @@ bool EditorUndoRedoManager::undo_history(int p_id) {
 }
 
 bool EditorUndoRedoManager::redo() {
-	if (!has_redo()) {
-		return false;
-	}
-	if (active_document_history != INVALID_HISTORY) {
-		return redo_history(active_document_history);
-	}
-
-	int selected_history = INVALID_HISTORY;
-	double global_timestamp = Math::INF;
-
-	// Pick the history with lowest last action timestamp (either global or current scene).
-	{
-		History &history = get_or_create_history(GLOBAL_HISTORY);
-		if (!history.redo_stack.is_empty()) {
-			selected_history = history.id;
-			global_timestamp = history.redo_stack.back()->get().timestamp;
-		}
-	}
-
-	{
-		History &history = get_or_create_history(REMOTE_HISTORY);
-		if (!history.redo_stack.is_empty() && history.redo_stack.back()->get().timestamp < global_timestamp) {
-			selected_history = history.id;
-			global_timestamp = history.redo_stack.back()->get().timestamp;
-		}
-	}
-
-	{
-		History &history = get_or_create_history(EditorNode::get_editor_data().get_current_edited_scene_history_id());
-		if (!history.redo_stack.is_empty() && history.redo_stack.back()->get().timestamp < global_timestamp) {
-			selected_history = history.id;
-		}
-	}
-
-	if (selected_history != INVALID_HISTORY) {
-		return redo_history(selected_history);
-	}
-	return false;
+	History *history = _get_history_for_command(true);
+	return history && redo_history(history->id);
 }
 
 bool EditorUndoRedoManager::redo_history(int p_id) {
@@ -466,27 +432,11 @@ bool EditorUndoRedoManager::is_history_unsaved(int p_id) {
 }
 
 bool EditorUndoRedoManager::has_undo() {
-	if (active_document_history != INVALID_HISTORY) {
-		return !get_or_create_history(active_document_history).undo_stack.is_empty();
-	}
-	for (const KeyValue<int, History> &E : history_map) {
-		if ((E.key == GLOBAL_HISTORY || E.key == REMOTE_HISTORY || E.key == EditorNode::get_editor_data().get_current_edited_scene_history_id()) && !E.value.undo_stack.is_empty()) {
-			return true;
-		}
-	}
-	return false;
+	return _get_history_for_command(false) != nullptr;
 }
 
 bool EditorUndoRedoManager::has_redo() {
-	if (active_document_history != INVALID_HISTORY) {
-		return !get_or_create_history(active_document_history).redo_stack.is_empty();
-	}
-	for (const KeyValue<int, History> &E : history_map) {
-		if ((E.key == GLOBAL_HISTORY || E.key == REMOTE_HISTORY || E.key == EditorNode::get_editor_data().get_current_edited_scene_history_id()) && !E.value.redo_stack.is_empty()) {
-			return true;
-		}
-	}
-	return false;
+	return _get_history_for_command(true) != nullptr;
 }
 
 bool EditorUndoRedoManager::has_history(int p_idx) const {
@@ -522,23 +472,13 @@ void EditorUndoRedoManager::clear_history(int p_idx, bool p_increase_version) {
 }
 
 String EditorUndoRedoManager::get_current_action_name() {
-	if (has_undo()) {
-		History *selected_history = _get_newest_undo();
-		if (selected_history) {
-			return selected_history->undo_redo->get_current_action_name();
-		}
-	}
-	return "";
+	History *history = _get_history_for_command(false);
+	return history ? history->undo_redo->get_current_action_name() : String();
 }
 
 int EditorUndoRedoManager::get_current_action_history_id() {
-	if (has_undo()) {
-		History *selected_history = _get_newest_undo();
-		if (selected_history) {
-			return selected_history->id;
-		}
-	}
-	return INVALID_HISTORY;
+	History *history = _get_history_for_command(false);
+	return history ? history->id : INVALID_HISTORY;
 }
 
 void EditorUndoRedoManager::discard_history(int p_idx, bool p_erase_from_map) {
@@ -567,38 +507,30 @@ void EditorUndoRedoManager::discard_history(int p_idx, bool p_erase_from_map) {
 	}
 }
 
-EditorUndoRedoManager::History *EditorUndoRedoManager::_get_newest_undo() {
-	if (active_document_history != INVALID_HISTORY) {
-		return &get_or_create_history(active_document_history);
-	}
-	History *selected_history = nullptr;
-	double global_timestamp = 0;
-
-	// Pick the history with greatest last action timestamp (either global or current scene).
-	{
-		History &history = get_or_create_history(GLOBAL_HISTORY);
-		if (!history.undo_stack.is_empty()) {
-			selected_history = &history;
-			global_timestamp = history.undo_stack.back()->get().timestamp;
+EditorUndoRedoManager::History *EditorUndoRedoManager::_get_history_for_command(bool p_redo) {
+	// A node document edits its owning scene and may also edit external resources in global history.
+	const int scene_or_document = active_document_history != INVALID_HISTORY ? active_document_history : EditorNode::get_editor_data().get_current_edited_scene_history_id();
+	History *selected = nullptr;
+	double selected_time = 0;
+	for (int id : { int(GLOBAL_HISTORY), int(REMOTE_HISTORY), scene_or_document }) {
+		if (active_document_history != INVALID_HISTORY && id != active_document_history && !(include_global_history && id == GLOBAL_HISTORY)) {
+			continue;
+		}
+		History *history = history_map.getptr(id);
+		if (!history) {
+			continue;
+		}
+		const List<Action> &stack = p_redo ? history->redo_stack : history->undo_stack;
+		if (stack.is_empty()) {
+			continue;
+		}
+		const double timestamp = stack.back()->get().timestamp;
+		if (!selected || (p_redo ? timestamp < selected_time : timestamp > selected_time)) {
+			selected = history;
+			selected_time = timestamp;
 		}
 	}
-
-	{
-		History &history = get_or_create_history(REMOTE_HISTORY);
-		if (!history.undo_stack.is_empty() && history.undo_stack.back()->get().timestamp > global_timestamp) {
-			selected_history = &history;
-			global_timestamp = history.undo_stack.back()->get().timestamp;
-		}
-	}
-
-	{
-		History &history = get_or_create_history(EditorNode::get_editor_data().get_current_edited_scene_history_id());
-		if (!history.undo_stack.is_empty() && history.undo_stack.back()->get().timestamp > global_timestamp) {
-			selected_history = &history;
-		}
-	}
-
-	return selected_history;
+	return selected;
 }
 
 void EditorUndoRedoManager::_bind_methods() {

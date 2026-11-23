@@ -36,7 +36,6 @@
 #include "core/io/missing_resource.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
-#include "scene/animation/animation_tree.h"
 #include "scene/property_utils.h"
 #include "scene/resources/animation_library.h"
 #include "scene/resources/packed_scene.h"
@@ -1445,12 +1444,6 @@ Ref<Resource> ResourceFormatLoaderText::load(const String &p_path, const String 
 			}
 			return Ref<Resource>();
 		}
-		if (path.has_extension("animtree") && Ref<AnimationRootNode>(resource).is_null()) {
-			if (r_error) {
-				*r_error = ERR_FILE_UNRECOGNIZED;
-			}
-			return Ref<Resource>();
-		}
 		if (path.get_extension().to_lower() == "skmesh" && Ref<PackedScene>(resource).is_null()) {
 			if (r_error) {
 				*r_error = ERR_FILE_UNRECOGNIZED;
@@ -1485,9 +1478,6 @@ void ResourceFormatLoaderText::get_recognized_extensions_for_type(const String &
 	if (ClassDB::is_parent_class("PackedScene", p_type)) {
 		p_extensions->push_back("skmesh");
 	}
-	if (ClassDB::is_parent_class("AnimationRootNode", p_type) || ClassDB::is_parent_class(p_type, "AnimationRootNode")) {
-		p_extensions->push_back("animtree");
-	}
 	if (ClassDB::is_parent_class("SkeletonDefinition", p_type)) {
 		p_extensions->push_back("sk");
 	}
@@ -1503,7 +1493,6 @@ void ResourceFormatLoaderText::get_recognized_extensions(List<String> *p_extensi
 	p_extensions->push_back("tscn");
 	p_extensions->push_back("sk");
 	p_extensions->push_back("skmesh");
-	p_extensions->push_back("animtree");
 	p_extensions->push_back("tres");
 }
 
@@ -1535,7 +1524,7 @@ String ResourceFormatLoaderText::get_resource_type(const String &p_path) const {
 	const String ext = p_path.get_extension().to_lower();
 	if (ext == "tscn" || ext == "skmesh") {
 		return "PackedScene";
-	} else if (ext != "tres" && ext != "skanim" && ext != "sk" && ext != "skmesh" && ext != "animtree") {
+	} else if (ext != "tres" && ext != "skanim" && ext != "sk") {
 		return String();
 	}
 
@@ -1554,9 +1543,6 @@ String ResourceFormatLoaderText::get_resource_type(const String &p_path) const {
 	if (ext == "skanim" && !ClassDB::is_parent_class(r, "Animation")) {
 		return String();
 	}
-	if (ext == "animtree" && !ClassDB::is_parent_class(r, "AnimationRootNode")) {
-		return String();
-	}
 	if ((ext == "sk") && !ClassDB::is_parent_class(r, "SkeletonDefinition")) {
 		return String();
 	}
@@ -1564,7 +1550,7 @@ String ResourceFormatLoaderText::get_resource_type(const String &p_path) const {
 }
 
 String ResourceFormatLoaderText::get_resource_script_class(const String &p_path) const {
-	if (!p_path.has_extension("tres") && !p_path.has_extension("skanim") && !p_path.has_extension("sk") && !p_path.has_extension("skmesh") && !p_path.has_extension("animtree")) {
+	if (!p_path.has_extension("tres") && !p_path.has_extension("skanim") && !p_path.has_extension("sk") && !p_path.has_extension("skmesh")) {
 		return String();
 	}
 
@@ -1583,7 +1569,7 @@ String ResourceFormatLoaderText::get_resource_script_class(const String &p_path)
 
 ResourceUID::ID ResourceFormatLoaderText::get_resource_uid(const String &p_path) const {
 	const String ext = p_path.get_extension().to_lower();
-	if (ext != "tscn" && ext != "tres" && ext != "skanim" && ext != "sk" && ext != "skmesh" && ext != "animtree") {
+	if (ext != "tscn" && ext != "tres" && ext != "skanim" && ext != "sk" && ext != "skmesh") {
 		return ResourceUID::INVALID_ID;
 	}
 
@@ -2285,9 +2271,6 @@ Error ResourceFormatSaverText::save(const Ref<Resource> &p_resource, const Strin
 			ERR_FAIL_V_MSG(ERR_INVALID_DATA, "A .skanim resource must reference a saved .sk skeleton.");
 		}
 	}
-	if (p_path.has_extension("animtree") && Ref<AnimationRootNode>(p_resource).is_null()) {
-		return ERR_FILE_UNRECOGNIZED;
-	}
 	if (p_path.get_extension().to_lower() == "skmesh" && Ref<PackedScene>(p_resource).is_null()) {
 		return ERR_FILE_UNRECOGNIZED;
 	}
@@ -2310,7 +2293,7 @@ Error ResourceFormatSaverText::save(const Ref<Resource> &p_resource, const Strin
 
 Error ResourceFormatSaverText::set_uid(const String &p_path, ResourceUID::ID p_uid) {
 	String lc = p_path.to_lower();
-	if (!lc.ends_with(".tscn") && !lc.ends_with(".skanim") && !lc.ends_with(".tres") && !lc.ends_with(".sk") && !lc.ends_with(".skmesh") && !lc.ends_with(".animtree")) {
+	if (!lc.ends_with(".tscn") && !lc.ends_with(".skanim") && !lc.ends_with(".tres") && !lc.ends_with(".sk") && !lc.ends_with(".skmesh")) {
 		return ERR_FILE_UNRECOGNIZED;
 	}
 
@@ -2348,9 +2331,6 @@ void ResourceFormatSaverText::get_recognized_extensions(const Ref<Resource> &p_r
 	} else {
 		if (Ref<Animation>(p_resource).is_valid()) {
 			p_extensions->push_back("skanim");
-		}
-		if (Ref<AnimationRootNode>(p_resource).is_valid()) {
-			p_extensions->push_back("animtree");
 		}
 		if (Ref<SkeletonDefinition>(p_resource).is_valid()) {
 			p_extensions->push_back("sk");

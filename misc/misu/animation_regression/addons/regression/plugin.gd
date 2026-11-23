@@ -975,23 +975,6 @@ func run() -> void:
 	await settle(20)
 	check(EditorInterface.get_active_editor_document() == skeleton_path, "skeleton document opened while locked, active " + EditorInterface.get_active_editor_document())
 	check(EditorInterface.get_inspector().get_edited_object() == locked_root, "inspector stays on the locked scene")
-	var shared_path := "res://lock_test.animtree"
-	check(ResourceSaver.save(AnimationNodeBlendTree.new(), shared_path) == OK, "shared graph created")
-	EditorInterface.edit_resource(load(shared_path))
-	await settle()
-	var context := get_tree().root.find_child("AnimationTreeDocumentContext", true, false)
-	check(context != null and EditorInterface.get_active_editor_document() == shared_path, "shared graph active under scene lock")
-	if context:
-		var working_graph := (context.get_node("AnimationTree") as AnimationTree).tree_root
-		var manager := EditorInterface.get_editor_undo_redo()
-		var old_name := working_graph.resource_name
-		manager.create_action("Edit locked workspace graph", UndoRedo.MERGE_DISABLE, working_graph)
-		manager.add_do_property(working_graph, "resource_name", "Edited graph")
-		manager.add_undo_property(working_graph, "resource_name", old_name)
-		manager.commit_action()
-		check(run_history_command("ui_undo") and working_graph.resource_name == old_name, "global Undo targets the shared graph")
-		check(run_history_command("ui_redo") and working_graph.resource_name == "Edited graph", "global Redo targets the shared graph")
-		run_history_command("ui_undo")
 	lock_button.button_pressed = false
 	lock_button.pressed.emit()
 	await settle(8)
@@ -1052,7 +1035,7 @@ func run() -> void:
 	check(workbench.get_state()["document"] == rebound_skeleton.resource_path, "rebound clip opens its skeleton document")
 	check(workbench.get_state()["animation"] == "ReboundClip", "rebound clip is selected in the catalog")
 
-	begin("AnimationTree binds individual SKMesh instances and refreshes through undo and save")
+	begin("AnimationTree selects players inside SKMesh instances through Anim Player and saves the binding")
 	await verify_skmesh_binding(model_path)
 
 	begin("creating an AnimationTree includes its embedded BlendTree in one scene action")
@@ -1182,28 +1165,34 @@ func verify_skmesh_binding(model_path: String) -> void:
 	check(EditorInterface.open_animation_node(tree), "graph tab opened")
 	await settle(20)
 	var workspace := EditorInterface.get_base_control().find_child("AnimationTreeDocumentWorkspace", true, false)
-	var skeleton_picker := workspace.find_children("*", "EditorResourcePicker", true, false)[0] as EditorResourcePicker
-	var left_player := scene.get_node("Left/Model/AnimationPlayer") as AnimationPlayer
-	check(skeleton_picker.edited_resource == null and not graph_offers_animation(workspace, "Idle"), "unbound graph has no skeleton or clip options")
-	var property: EditorProperty
-	for candidate: EditorProperty in EditorInterface.get_inspector().find_children("*", "EditorProperty", true, false):
-		if candidate.get_edited_property() == &"anim_player":
-			property = candidate
+	var node_properties := workspace.find_child("AnimationGraphNodeProperties", true, false) as CheckBox
+	var graph_properties := workspace.find_child("AnimationGraphRootProperties", true, false) as CheckBox
+	var inspector := EditorInterface.get_inspector()
+	check(node_properties.button_group == graph_properties.button_group, "property choices form one radio group")
+	check(node_properties.button_pressed and not graph_properties.button_pressed and inspector.get_edited_object() == tree, "the graph tab initially inspects the scene node")
+	graph_properties.pressed.emit()
+	check(graph_properties.button_pressed and not node_properties.button_pressed and inspector.get_edited_object() == tree.tree_root, "graph properties inspects the root resource")
+	var clip_node := workspace.find_child("Clip", true, false) as GraphNode
+	var graph_edit := clip_node.get_parent() as GraphEdit
+	graph_edit.node_selected.emit(clip_node)
+	check(not node_properties.button_pressed and not graph_properties.button_pressed and inspector.get_edited_object() == (tree.tree_root as AnimationNodeBlendTree).get_node(&"Clip"), "selecting a graph child clears both root property choices")
+	node_properties.pressed.emit()
+	check(node_properties.button_pressed and not graph_properties.button_pressed and inspector.get_edited_object() == tree, "node properties returns to the scene node")
+	check(not graph_offers_animation(workspace, "Idle"), "unbound graph has no clip options")
+	var error_report: RichTextLabel
+	for label: RichTextLabel in workspace.find_children("*", "RichTextLabel", true, false):
+		if label.get_parsed_text().contains("parameters/Clip/"):
+			error_report = label
 			break
-	check(property != null, "Anim Player property is present")
-	if not property:
-		return
-	var assign := property.find_children("*", "Button", true, false)[0] as Button
-	assign.pressed.emit()
-	await settle()
-	var normal_picker := property.find_children("*", "SceneTreeDialog", true, false)[0] as ConfirmationDialog
-	check(normal_picker.visible, "the original Assign picker opens")
-	normal_picker.hide()
+	check(error_report != null, "the unbound graph reports the missing clip")
 
-	await choose_skmesh_instance("Left/Model")
+	await choose_tree_player("Left/Model/AnimationPlayer")
 	check(tree.anim_player == NodePath("../Left/Model/AnimationPlayer"), "left instance path is relative to the tree")
-	check(skeleton_picker.edited_resource == left_player.skeleton_definition and graph_offers_animation(workspace, "Idle"), "the open graph immediately displays the bound skeleton and clip options")
-	await choose_skmesh_instance("Right/Model")
+	check(graph_offers_animation(workspace, "Idle"), "the open graph immediately offers the bound player clips")
+	check(error_report != null and not error_report.get_parsed_text().contains("parameters/Clip/"), "binding the player clears the missing clip error while playback is inactive")
+	# Separate the two inspector changes beyond the standard undo merge window.
+	await get_tree().create_timer(0.9).timeout
+	await choose_tree_player("Right/Model/AnimationPlayer")
 	check(tree.anim_player == NodePath("../Right/Model/AnimationPlayer"), "the second instance of the same SKMesh binds separately")
 	check(tree.get_node_or_null(tree.root_node) == scene.get_node("Right/Model"), "tracks resolve under the selected model")
 
@@ -1214,7 +1203,7 @@ func verify_skmesh_binding(model_path: String) -> void:
 	check(tree.anim_player == NodePath("../Left/Model/AnimationPlayer"), "undo restores left instance")
 	check(history.undo(), "undo initial binding")
 	await settle()
-	check(tree.anim_player.is_empty() and skeleton_picker.edited_resource == null and not graph_offers_animation(workspace, "Idle"), "undo clears the binding, skeleton and clip options")
+	check(tree.anim_player.is_empty() and not graph_offers_animation(workspace, "Idle"), "undo clears the binding and clip options")
 	check(history.redo(), "redo left binding")
 	check(history.redo(), "redo right binding")
 	await settle()
@@ -1226,27 +1215,74 @@ func verify_skmesh_binding(model_path: String) -> void:
 	check(not reloaded.is_editable_instance(reloaded.get_node("Right/Model")), "binding works with the SKMesh instance's children kept private")
 	reloaded.free()
 
+	begin("AnimationTree graph edits use the owning scene history and storage")
+	var scene_graph := tree.tree_root
+	var old_name := scene_graph.resource_name
+	undo.create_action("Edit scene animation graph", UndoRedo.MERGE_DISABLE, scene_graph)
+	undo.add_do_property(scene_graph, "resource_name", "Scene-owned graph")
+	undo.add_undo_property(scene_graph, "resource_name", old_name)
+	undo.commit_action()
+	check(run_history_command("ui_undo") and scene_graph.resource_name == old_name, "global Undo targets the scene graph")
+	check(run_history_command("ui_redo") and scene_graph.resource_name == "Scene-owned graph", "global Redo targets the scene graph")
+	check(run_history_command("editor/save_scene"), "the global Save Scene shortcut command is available")
+	reloaded = (cold(path) as PackedScene).instantiate()
+	saved_tree = reloaded.get_node("AnimationTree") as AnimationTree
+	check(saved_tree.tree_root.is_built_in() and saved_tree.tree_root.resource_name == "Scene-owned graph", "cold scene load contains the graph edit")
+	reloaded.free()
+	check(not ResourceLoader.get_recognized_extensions_for_type("AnimationNodeBlendTree").has("animtree"), "the graph loader does not advertise a custom extension")
+	check(not ResourceSaver.get_recognized_extensions(scene_graph).has("animtree"), "the graph saver does not advertise a custom extension")
 
-func choose_skmesh_instance(path: String) -> void:
-	var inspector := EditorInterface.get_inspector()
-	var choose := inspector.find_child("ChooseSKMesh", true, false) as Button
-	check(choose != null, "SKMesh entry is available")
-	if not choose:
+	begin("a native external tree root uses resource undo and saves through the graph tab")
+	var external_path := "res://external_graph.tres"
+	check(ResourceSaver.save(scene_graph.duplicate(true), external_path) == OK, "external graph fixture saved")
+	var external := load(external_path) as AnimationNodeBlendTree
+	undo.create_action("Assign external tree root", UndoRedo.MERGE_DISABLE, tree)
+	undo.add_do_property(tree, "tree_root", external)
+	undo.add_undo_property(tree, "tree_root", scene_graph)
+	undo.commit_action()
+	check(run_history_command("editor/save_scene"), "save the external binding before editing the resource")
+	var tabs := find_scene_tabs()
+	undo.create_action("Edit external graph", UndoRedo.MERGE_DISABLE, external)
+	undo.add_do_property(external, "resource_name", "External graph")
+	undo.add_undo_property(external, "resource_name", external.resource_name)
+	undo.commit_action()
+	check(tabs.get_tab_title(tabs.current_tab).begins_with("* "), "editing the external graph marks the node tab dirty")
+	check(run_history_command("ui_undo") and tree.tree_root == external and external.resource_name == "Scene-owned graph", "Undo edits the external file before undoing its scene binding")
+	check(not tabs.get_tab_title(tabs.current_tab).begins_with("* "), "Undo to the saved external graph clears the dirty marker")
+	check(run_history_command("ui_redo") and tree.tree_root == external and external.resource_name == "External graph", "Redo restores the external edit")
+	check(run_history_command("editor/save_scene") and cold(external_path).resource_name == "External graph", "Save in the node tab persists the native external graph")
+	check(not tabs.get_tab_title(tabs.current_tab).begins_with("* "), "saving the external edit clears the dirty marker")
+
+
+func choose_tree_player(path: NodePath) -> void:
+	var property: EditorProperty
+	for candidate: EditorProperty in EditorInterface.get_inspector().find_children("*", "EditorProperty", true, false):
+		if candidate.get_edited_property() == &"anim_player":
+			property = candidate
+			break
+	check(property != null, "Anim Player property is present")
+	if not property:
 		return
-	choose.pressed.emit()
+	var assign := property.find_children("*", "Button", true, false)[0] as Button
+	assign.pressed.emit()
 	await settle()
-	var picker := inspector.find_child("SKMeshInstancePicker", true, false) as ConfirmationDialog
-	var instances := picker.find_child("SKMeshInstances", true, false) as Tree
-	var rows := instances.get_root().get_children()
-	check(rows.size() == 2 and rows[0].get_text(0) == rows[1].get_text(0), "picker lists both identically named model instances")
-	for item: TreeItem in rows:
-		if item.get_text(1) == path:
+	var dialogs := property.find_children("*", "SceneTreeDialog", true, false)
+	check(not dialogs.is_empty(), "Anim Player opens the node picker")
+	if dialogs.is_empty():
+		return
+	var picker := dialogs[0] as ConfirmationDialog
+	var node_list := picker.find_children("*", "Tree", true, false)[0] as Tree
+	var pending: Array[TreeItem] = [node_list.get_root()]
+	while not pending.is_empty():
+		var item: TreeItem = pending.pop_back()
+		if item.get_metadata(0) == path and item.is_selectable(0) and item.is_visible():
 			item.select(0)
-			instances.item_selected.emit()
+			node_list.cell_selected.emit()
 			picker.get_ok_button().pressed.emit()
 			await settle(20)
 			return
-	check(false, "missing SKMesh instance " + path)
+		pending.append_array(item.get_children())
+	check(false, "Anim Player picker is missing " + String(path))
 	picker.hide()
 
 
