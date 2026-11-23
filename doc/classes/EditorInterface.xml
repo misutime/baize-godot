@@ -355,7 +355,7 @@
 			<return type="bool" />
 			<param index="0" name="node" type="Node" />
 			<description>
-				Opens the central document of an animation node, as a double-click in the scene tree does: the clip workbench for an [AnimationPlayer] bound to a [SkeletonDefinition], the native track editor for any other [AnimationPlayer], and the graph editor for an [AnimationTree]. Returns [code]false[/code] for other nodes.
+				Opens the editor for an animation node, as a double-click in the scene tree does: the clip workbench for a 3D [AnimationPlayer] bound to a [SkeletonDefinition], the native animation dock for any other [AnimationPlayer], and the graph editor for an [AnimationTree]. Returns [code]false[/code] for other nodes.
 			</description>
 		</method>
 		<method name="open_editor_document">

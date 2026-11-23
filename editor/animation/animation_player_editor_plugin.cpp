@@ -30,10 +30,6 @@
 
 #include "animation_player_editor_plugin.h"
 
-#include "editor/editor_interface.h"
-
-#include "editor/scene/editor_scene_tabs.h"
-
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
 #include "core/object/callable_mp.h"
@@ -2476,17 +2472,13 @@ AnimationPlayerEditor::~AnimationPlayerEditor() {
 	onion.capture = {};
 }
 
-AnimationPlayerEditorPlugin *AnimationPlayerEditorPlugin::singleton = nullptr;
-
 void AnimationPlayerEditorPlugin::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
 			Node3DEditor::get_singleton()->connect(SNAME("transform_3d_key_request"), callable_mp(this, &AnimationPlayerEditorPlugin::_transform_3d_key_request));
 			InspectorDock::get_inspector_singleton()->connect(SNAME("property_keyed"), callable_mp(this, &AnimationPlayerEditorPlugin::_property_keyed));
 			anim_editor->get_track_editor()->connect(SNAME("keying_changed"), callable_mp(this, &AnimationPlayerEditorPlugin::_update_keying));
-
 			InspectorDock::get_inspector_singleton()->connect(SNAME("edited_object_changed"), callable_mp(anim_editor->get_track_editor(), &AnimationTrackEditor::update_keying));
-			EditorInterface::get_singleton()->connect("editor_document_restore_requested", callable_mp(this, &AnimationPlayerEditorPlugin::_restore_document));
 			set_force_draw_over_forwarding_enabled();
 		} break;
 	}
@@ -2613,136 +2605,13 @@ void AnimationPlayerEditorPlugin::_update_dummy_player(AnimationMixer *p_mixer) 
 	}
 }
 
-bool AnimationPlayerEditorPlugin::_uses_native_dock(const Node *p_node) const {
-	// Scenes without a 3D root keep the native bottom dock next to the 2D viewport.
-	Node *root = EditorNode::get_singleton()->get_edited_scene();
-	return root && !Object::cast_to<Node3D>(root) && (root == p_node || root->is_ancestor_of(p_node));
-}
-
-void AnimationPlayerEditorPlugin::_set_docked(bool p_docked) {
-	if (docked == p_docked) {
-		return;
-	}
-	docked = p_docked;
-	if (p_docked) {
-		if (anim_editor->get_parent()) {
-			anim_editor->get_parent()->remove_child(anim_editor);
-		}
-		anim_editor->set_custom_minimum_size(Size2());
-		anim_editor->show();
-		EditorDockManager::get_singleton()->add_dock(anim_editor);
-	} else {
-		EditorDockManager::get_singleton()->remove_dock(anim_editor);
-		if (anim_editor->get_parent()) {
-			anim_editor->get_parent()->remove_child(anim_editor);
-		}
-		anim_editor->set_custom_minimum_size(Size2(0, 260 * EDSCALE));
-	}
-}
-
 bool AnimationPlayerEditorPlugin::handles(Object *p_object) const {
-	// In 3D scenes the track editor opens as a document from the scene tree, not on selection.
-	AnimationPlayer *selected = Object::cast_to<AnimationPlayer>(p_object);
-	return selected && selected->get_skeleton_definition().is_null() && _uses_native_dock(selected);
-}
-
-void AnimationPlayerEditorPlugin::open_document(AnimationMixer *p_mixer, bool p_activate) {
-	ERR_FAIL_NULL(p_mixer);
-	if (_uses_native_dock(p_mixer)) {
-		edit(p_mixer);
-		make_visible(true);
-		return;
-	}
-	EditorData &scene_data = EditorNode::get_editor_data();
-	for (int scene = 0; scene < scene_data.get_edited_scene_count(); scene++) {
-		Node *root = scene_data.get_edited_scene_root(scene);
-		if (!root || (root != p_mixer && !root->is_ancestor_of(p_mixer))) {
-			continue;
-		}
-		const String path = EditorSceneTabs::get_singleton()->get_node_document_path(root, p_mixer, "AnimationTracks");
-		const String scene_name = root->get_scene_file_path().is_empty() ? String(root->get_name()) : root->get_scene_file_path().get_file().get_basename();
-		document_mixers[path] = p_mixer->get_instance_id();
-		EditorSceneTabs::get_singleton()->open_document(path, scene_name + " / " + String(p_mixer->get_name()), anim_editor->get_editor_theme_icon(SNAME("Animation")), callable_mp(this, &AnimationPlayerEditorPlugin::_activate_document).bind(path), callable_mp(this, &AnimationPlayerEditorPlugin::_save_document).bind(path), callable_mp(this, &AnimationPlayerEditorPlugin::_close_document).bind(path), Callable(), Callable(), p_activate, String(), root, p_mixer);
-		return;
-	}
-}
-
-void AnimationPlayerEditorPlugin::_restore_document(const String &p_path) {
-	if (!p_path.contains("::AnimationTracks/")) {
-		return;
-	}
-	EditorData &scene_data = EditorNode::get_editor_data();
-	for (int i = 0; i < scene_data.get_edited_scene_count(); i++) {
-		Node *root = scene_data.get_edited_scene_root(i);
-		if (root && root->get_scene_file_path() == p_path.get_slice("::", 0)) {
-			if (AnimationMixer *mixer = Object::cast_to<AnimationMixer>(root->get_node_or_null(NodePath(p_path.get_slice("::AnimationTracks/", 1))))) {
-				open_document(mixer, false);
-			}
-			return;
-		}
-	}
-}
-
-void AnimationPlayerEditorPlugin::_reopen_document(const String &p_path) {
-	AnimationMixer *mixer = document_mixers.has(p_path) ? Object::cast_to<AnimationMixer>(ObjectDB::get_instance(document_mixers[p_path])) : nullptr;
-	if (mixer) {
-		open_document(mixer);
-	}
-}
-
-void AnimationPlayerEditorPlugin::_activate_document(const String &p_path) {
-	AnimationMixer *mixer = document_mixers.has(p_path) ? Object::cast_to<AnimationMixer>(ObjectDB::get_instance(document_mixers[p_path])) : nullptr;
-	if (!mixer) {
-		document_mixers.erase(p_path);
-		EditorSceneTabs::get_singleton()->remove_document(p_path);
-		return;
-	}
-	// Tracks address nodes of the edited scene, so that scene has to be the current one.
-	EditorData &scene_data = EditorNode::get_editor_data();
-	for (int scene = 0; scene < scene_data.get_edited_scene_count(); scene++) {
-		Node *root = scene_data.get_edited_scene_root(scene);
-		if (root && (root == mixer || root->is_ancestor_of(mixer)) && scene_data.get_edited_scene() != scene) {
-			EditorSceneTabs::get_singleton()->set_current_tab(scene);
-			callable_mp(this, &AnimationPlayerEditorPlugin::_reopen_document).call_deferred(p_path);
-			return;
-		}
-	}
-	// The editor queries its tree while rebuilding embedded animation tracks.
-	edit(mixer);
-	_set_docked(false);
-	if (anim_editor->get_parent()) {
-		anim_editor->get_parent()->remove_child(anim_editor);
-	}
-	Node3DEditor::get_singleton()->show_document_workspace(anim_editor);
-	EditorDockManager::get_singleton()->force_focus_dock(Node3DEditor::get_singleton());
-	anim_editor->set_process(true);
-	anim_editor->ensure_visibility();
-	EditorNode::get_singleton()->push_item(mixer, "", true);
-}
-
-void AnimationPlayerEditorPlugin::_save_document(const String &p_path) {
-	AnimationMixer *mixer = document_mixers.has(p_path) ? Object::cast_to<AnimationMixer>(ObjectDB::get_instance(document_mixers[p_path])) : nullptr;
-	EditorData &scene_data = EditorNode::get_editor_data();
-	for (int scene = 0; mixer && scene < scene_data.get_edited_scene_count(); scene++) {
-		Node *root = scene_data.get_edited_scene_root(scene);
-		if (root && (root == mixer || root->is_ancestor_of(mixer))) {
-			EditorInterface::get_singleton()->save_scene_root(root);
-			return;
-		}
-	}
-}
-
-void AnimationPlayerEditorPlugin::_close_document(const String &p_path) {
-	if (anim_editor->is_visible() && anim_editor->get_editing_node() == ObjectDB::get_instance<AnimationMixer>(document_mixers[p_path]) && !docked) {
-		Node3DEditor::get_singleton()->show_document_workspace(nullptr);
-		anim_editor->hide();
-	}
-	document_mixers.erase(p_path);
+	const AnimationPlayer *selected = Object::cast_to<AnimationPlayer>(p_object);
+	return selected && selected->get_skeleton_definition().is_null();
 }
 
 void AnimationPlayerEditorPlugin::make_visible(bool p_visible) {
 	if (p_visible) {
-		_set_docked(true);
 		anim_editor->make_visible();
 		anim_editor->set_process(true);
 		anim_editor->ensure_visibility();
@@ -2750,11 +2619,8 @@ void AnimationPlayerEditorPlugin::make_visible(bool p_visible) {
 }
 
 AnimationPlayerEditorPlugin::AnimationPlayerEditorPlugin() {
-	singleton = this;
 	anim_editor = memnew(AnimationPlayerEditor(this));
-	// Parked here until a 3D document or a 2D scene's bottom dock takes it.
-	add_child(anim_editor);
-	anim_editor->hide();
+	EditorDockManager::get_singleton()->add_dock(anim_editor);
 }
 
 AnimationPlayerEditorPlugin::~AnimationPlayerEditorPlugin() {

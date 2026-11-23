@@ -674,7 +674,7 @@ func run() -> void:
 		DirAccess.remove_absolute(lower_path)
 		definition.rescan_animations()
 
-	begin("a plain 3D AnimationPlayer opens the clip workbench without a skeleton definition")
+	begin("a plain 3D scene has built-in and external animation libraries")
 	var scene_root := Node3D.new()
 	scene_root.name = "Door"
 	var plain := AnimationPlayer.new()
@@ -735,8 +735,21 @@ func run() -> void:
 	check(door_tab >= 0 and not tab_bar.get_tab_title(door_tab).ends_with("(*)"), "scene tab has no suffix marker")
 	check(EditorInterface.save_scene() == OK, "scene saved")
 
+	begin("a plain 3D AnimationPlayer uses the native track editor")
 	var opened_player := EditorInterface.get_edited_scene_root().get_node("AnimationPlayer") as AnimationPlayer
-	check(EditorInterface.open_animation_node(opened_player), "node opened")
+	EditorInterface.get_selection().clear()
+	EditorInterface.get_selection().add_node(opened_player)
+	await settle()
+	var player_tree := EditorInterface.get_base_control().find_child("SceneTreeEditorTree", true, false) as Tree
+	player_tree.item_activated.emit()
+	await settle()
+	var native_dock := EditorInterface.get_base_control().find_children("*", "AnimationPlayerEditor", true, false)[0] as Control
+	check(native_dock.is_visible_in_tree() and EditorInterface.get_active_editor_document().is_empty(), "3D tracks open in the native dock without a central tab")
+
+	check(EditorInterface.open_animation_node(opened_player) and EditorInterface.get_active_editor_document().is_empty(), "the editor API follows the same native route")
+
+	begin("the explicit workbench API still edits scene-owned clips")
+	workbench.open_player(opened_player)
 	await settle(20)
 	check(EditorInterface.get_active_editor_document().contains("::AnimationPlayer/"), "active document " + EditorInterface.get_active_editor_document())
 	var workbench_state := EditorInterface.get_animation_workbench().get_state()
@@ -1074,7 +1087,7 @@ func verify_first_scene_save() -> void:
 	player.name = "Player"
 	root.add_child(player)
 	player.owner = root
-	check(EditorInterface.open_animation_node(player), "opened the new player")
+	EditorInterface.get_animation_workbench().open_player(player)
 	await settle()
 	var original_key := EditorInterface.get_active_editor_document()
 	var tabs := find_scene_tabs()
@@ -1082,7 +1095,7 @@ func verify_first_scene_save() -> void:
 	var path := "res://first-save.tscn"
 	EditorInterface.save_scene_as(path, false)
 	check(root.scene_file_path == path, "scene has its saved path")
-	EditorInterface.open_animation_node(player)
+	EditorInterface.get_animation_workbench().open_player(player)
 	await settle()
 	check(EditorInterface.get_active_editor_document() == original_key and tabs.tab_count == tab_count, "reopening the same node reuses its tab")
 	for index in tabs.tab_count:

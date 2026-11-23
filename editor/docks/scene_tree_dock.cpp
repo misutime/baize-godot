@@ -4667,11 +4667,13 @@ void SceneTreeDock::save_branch_to_file(const String &p_directory) {
 
 bool SceneTreeDock::_open_animation_node(Node *p_node) {
 	if (AnimationPlayer *player = Object::cast_to<AnimationPlayer>(p_node)) {
-		// The clip workbench previews every 3D animation player, with or without a skeleton definition.
-		if (Object::cast_to<Node3D>(player->get_node_or_null(player->get_root_node()))) {
+		if (player->get_skeleton_definition().is_valid() && Object::cast_to<Node3D>(player->get_node_or_null(player->get_root_node()))) {
 			AnimationWorkbenchEditorPlugin::get_singleton()->open_player(player);
 		} else {
-			AnimationPlayerEditorPlugin::get_singleton()->open_document(player);
+			EditorPlugin *tracks = editor_data->get_editor_by_name("Anim");
+			ERR_FAIL_NULL_V(tracks, false);
+			tracks->edit(player);
+			tracks->make_visible(true);
 		}
 		return true;
 	}
