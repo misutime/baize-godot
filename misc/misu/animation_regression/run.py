@@ -79,7 +79,8 @@ def check_selected_scene_export(godot: str, project: Path, out: Path, timeout: i
                 subprocess.run([godot, *commands[1], "--", "rebound"], stdout=stream, stderr=subprocess.STDOUT, timeout=timeout, check=True)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 return False
-        return "SELECTED_ANIMATION_PACK_PASS" in log.read_text(encoding="utf-8", errors="replace")
+        output = log.read_text(encoding="utf-8", errors="replace")
+        return "SELECTED_ANIMATION_PACK_PASS" in output and "REBOUND_ANIMATION_PACK_PASS" in output
 
 
 def main() -> int:
