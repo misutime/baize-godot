@@ -838,19 +838,30 @@ Dictionary EditorInterface::import_animation_assets(const String &p_source, cons
 	PackedStringArray warnings;
 	const Dictionary import_metadata = asset_metadata.get_type() == Variant::DICTIONARY ? Dictionary(asset_metadata) : Dictionary();
 	const Array reports = import_metadata.get("skeleton_validation", Array());
+	PackedStringArray retained;
 	for (const Variant &value : reports) {
 		const Dictionary report = value;
-		if (err != OK && report.has("message")) {
-			message = report["message"];
+		if (err != OK) {
+			retained.append_array(PackedStringArray(report.get("saved_files", Array())));
+			if (!bool(report.get("completed", false))) {
+				message = report.get("message", message);
+				if (report.has("source_skeleton")) {
+					message = vformat(TTR("Skeleton '%s': %s"), report["source_skeleton"], message);
+				}
+			}
 		}
 		warnings.append_array(PackedStringArray(report.get("warnings", PackedStringArray())));
 	}
 	if (err != OK && reports.is_empty()) {
 		message = TTR("The file contains no skeleton this import can use. A skeleton needs at least one skinned mesh in the file.");
 	}
+	if (!retained.is_empty()) {
+		const String paths = String("\n").join(retained.slice(0, 5)) + (retained.size() > 5 ? "\n…" : "");
+		message += "\n" + vformat(TTR("Files already saved (%d):\n%s\nRetrying the whole GLB can create numbered copies."), retained.size(), paths);
+	}
 	result["message"] = message;
 	result["warnings"] = warnings;
-	if (err == OK) {
+	if (err == OK || !retained.is_empty()) {
 		EditorFileSystem::get_singleton()->scan();
 	}
 	return result;

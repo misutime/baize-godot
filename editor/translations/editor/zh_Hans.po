@@ -21854,6 +21854,12 @@ msgstr "预览模型必须使用当前骨骼。"
 msgid "Clip editing requires uncompressed 3D pose or blend shape tracks."
 msgstr "剪辑支持未压缩的骨骼变换和 Blend Shape 轨道。"
 
+msgid "Skeleton '%s': %s"
+msgstr "骨架“%s”：%s"
+
+msgid "Files already saved (%d):\n%s\nRetrying the whole GLB can create numbered copies."
+msgstr "已保存的文件（%d 个）：\n%s\n重新导入整个 GLB 可能会生成带编号的副本。"
+
 msgid "Could not save the preview model selection."
 msgstr "无法保存所选的预览模型。"
 

@@ -1061,6 +1061,9 @@ func run() -> void:
 	begin("first scene save keeps a single player document and closing the scene removes it")
 	await verify_first_scene_save()
 
+	begin("a multi-skeleton GLB keeps completed groups when a later group fails")
+	verify_partial_skeleton_import()
+
 	begin("the editor process ends cleanly while the owning skeleton document is active")
 	workbench.open_resource(load(clip_path))
 	await settle(20)
@@ -1068,6 +1071,36 @@ func run() -> void:
 
 	write_results()
 	get_tree().quit(1 if results.any(func(entry: Dictionary) -> bool: return not entry["passed"]) else 0)
+
+
+func verify_partial_skeleton_import() -> void:
+	var pair := Node3D.new()
+	pair.name = "Pair"
+	for rig_name: String in ["LeftRig", "RightRig"]:
+		var rig := build_rig(PackedStringArray([rig_name + "Root", rig_name + "Tip"]), true, {})
+		rig.name = rig_name
+		pair.add_child(rig)
+		rig.owner = pair
+	var pair_file := fixtures.path_join("pair.glb")
+	write_glb(pair, pair_file)
+	var options := {"create_skeleton": true}
+	var probe := EditorInterface.import_animation_assets(pair_file, "res://pair_reference", options)
+	var groups := reports(probe)
+	check(probe.error == OK and groups.size() == 2, "fixture imports two separate skeletons")
+	if groups.size() == 2:
+		var target := "res://pair_partial"
+		var blocked := target.path_join(String(groups[1].definition).get_file())
+		DirAccess.make_dir_recursive_absolute(blocked)
+		var partial := EditorInterface.import_animation_assets(pair_file, target, options)
+		var attempted := reports(partial)
+		check(partial.error != OK and attempted.size() == 2, "the import reports the second-group failure")
+		if attempted.size() == 2:
+			check(attempted[0].completed and not attempted[1].completed, "the completed and failed groups are identified")
+			check(partial.message.contains(attempted[1].source_skeleton), "the failed skeleton appears in the message")
+			for saved: String in attempted[0].saved_files:
+				check(FileAccess.file_exists(saved) and partial.message.contains(saved), "retained output " + saved)
+			check(cold(attempted[0].model) is PackedScene and cold(attempted[0].definition) is SkeletonDefinition, "the first group's model and skeleton still load")
+			check(attempted[1].saved_files.is_empty(), "failed output is never listed as saved")
 
 
 func verify_first_scene_save() -> void:

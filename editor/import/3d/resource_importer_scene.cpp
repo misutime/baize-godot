@@ -3320,6 +3320,12 @@ Error ResourceImporterScene::_prepare_skeletal_assets(Node *p_scene, const Strin
 	}
 	for (Skeleton3D *source_skeleton : skeletons) {
 		const String identity = String(p_scene->get_path_to(source_skeleton));
+		Dictionary report;
+		Array saved_files;
+		report["source_skeleton"] = identity;
+		report["saved_files"] = saved_files;
+		report["completed"] = false;
+		r_reports.push_back(report);
 		const Dictionary settings = p_node_data.get(source_skeleton->get_meta("import_id", "PATH:" + identity), Dictionary());
 		String definition_path = settings.get("skeleton/definition", selected);
 		if (definition_path.is_empty()) {
@@ -3371,12 +3377,10 @@ Error ResourceImporterScene::_prepare_skeletal_assets(Node *p_scene, const Strin
 		}
 		const bool has_model = _scene_import_type == "PackedScene" && (!mesh_paths.is_empty() || !update_mesh.is_empty());
 		if (definition_path.is_empty() && !has_model) {
-			Dictionary failure;
-			failure["compatible"] = false;
-			failure["usable"] = false;
-			failure["message"] = TTR("The file has no model for this skeleton and no skeleton in the project matches it. Import the model first, or choose the skeleton.");
-			r_reports.push_back(failure);
-			ERR_FAIL_V_MSG(ERR_INVALID_DATA, String(failure["message"]));
+			report["compatible"] = false;
+			report["usable"] = false;
+			report["message"] = TTR("The file has no model for this skeleton and no skeleton in the project matches it. Import the model first, or choose the skeleton.");
+			ERR_FAIL_V_MSG(ERR_INVALID_DATA, String(report["message"]));
 		}
 		const String base = p_source.get_file().get_basename() + (skeletons.size() > 1 ? "_" + identity.validate_filename() : String());
 		const String model_path = update_mesh.is_empty() ? _animation_asset_path(folder, base, "skmesh") : update_mesh;
@@ -3391,7 +3395,7 @@ Error ResourceImporterScene::_prepare_skeletal_assets(Node *p_scene, const Strin
 			definition = ResourceLoader::load(definition_path);
 			ERR_FAIL_COND_V_MSG(definition.is_null(), ERR_CANT_OPEN, "Cannot load skeleton: " + definition_path);
 		}
-		Dictionary report = definition->compare(actual);
+		report.merge(definition->compare(actual));
 		PackedStringArray generated_clips;
 		report["animations"] = generated_clips;
 		report["definition"] = definition_path;
@@ -3412,10 +3416,8 @@ Error ResourceImporterScene::_prepare_skeletal_assets(Node *p_scene, const Strin
 		report["warnings"] = warnings;
 		if (!bool(report["usable"])) {
 			report["message"] = vformat(TTR("Skeleton mismatch with %s. %s. Choose a matching skeleton or create a new one."), definition_path, String("; ").join(warnings));
-			r_reports.push_back(report);
 			ERR_FAIL_V_MSG(ERR_INVALID_DATA, String(report["message"]));
 		}
-		r_reports.push_back(report);
 		Error err = DirAccess::make_dir_recursive_absolute(definition_path.get_base_dir());
 		ERR_FAIL_COND_V(err != OK, err);
 		if (update_mesh.is_empty() && definition->get_preview_mesh().is_empty() && has_model) {
@@ -3426,6 +3428,7 @@ Error ResourceImporterScene::_prepare_skeletal_assets(Node *p_scene, const Strin
 			err = ResourceSaver::save(definition, definition_path);
 			ERR_FAIL_COND_V(err != OK, err);
 			definition->set_path(definition_path, true);
+			saved_files.push_back(definition_path);
 		}
 		// The clip file name is the animation name and the folder below the animation directory its library.
 		const String library_name = p_options.has("_asset_animation_library") ? String(p_options["_asset_animation_library"]).strip_edges() : String();
@@ -3486,9 +3489,10 @@ Error ResourceImporterScene::_prepare_skeletal_assets(Node *p_scene, const Strin
 				ERR_FAIL_COND_V(err != OK, err);
 				// A taken name gets a numbered file, which is then also the numbered animation name.
 				const String path = _animation_asset_path(clip_folder, AnimationLibrary::validate_library_name(String(source_name)), "skanim");
-				generated_clips.push_back(path);
 				err = ResourceSaver::save(clip, path);
 				ERR_FAIL_COND_V(err != OK, err);
+				generated_clips.push_back(path);
+				saved_files.push_back(path);
 				clip->set_path(path, true);
 			}
 		}
@@ -3500,6 +3504,7 @@ Error ResourceImporterScene::_prepare_skeletal_assets(Node *p_scene, const Strin
 		}
 		definition->rescan_animations();
 		if (!has_model) {
+			report["completed"] = true;
 			continue;
 		}
 		err = DirAccess::make_dir_recursive_absolute(folder);
@@ -3610,8 +3615,9 @@ Error ResourceImporterScene::_prepare_skeletal_assets(Node *p_scene, const Strin
 		memdelete(root);
 		ERR_FAIL_COND_V(err != OK, err);
 		err = ResourceSaver::save(packed, model_path);
-		report["model"] = model_path;
 		ERR_FAIL_COND_V(err != OK, err);
+		report["model"] = model_path;
+		saved_files.push_back(model_path);
 		if (!update_mesh.is_empty()) {
 			Ref<PackedScene> cached = ResourceCache::get_ref(model_path);
 			if (cached.is_valid()) {
@@ -3624,6 +3630,7 @@ Error ResourceImporterScene::_prepare_skeletal_assets(Node *p_scene, const Strin
 			err = ResourceSaver::save(definition, definition_path);
 			ERR_FAIL_COND_V(err != OK, err);
 		}
+		report["completed"] = true;
 	}
 	return OK;
 }
