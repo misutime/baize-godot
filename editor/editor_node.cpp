@@ -4749,6 +4749,8 @@ bool EditorNode::is_addon_plugin_enabled(const String &p_addon) const {
 }
 
 void EditorNode::_remove_edited_scene(bool p_change_tab) {
+	const String document = p_change_tab ? scene_tabs->get_active_document() : String();
+	_save_document_state(document);
 	// When scene gets closed no node is edited anymore, so make sure the editors are notified before nodes are freed.
 	hide_unused_editors(SceneTreeDock::get_singleton());
 	editor_selection->clear();
@@ -4770,6 +4772,9 @@ void EditorNode::_remove_edited_scene(bool p_change_tab) {
 		_set_current_scene(new_index);
 	}
 	editor_data.remove_scene(old_index);
+	if (!document.is_empty() && scene_tabs->get_active_document() == document) {
+		scene_tabs->restore_active_document(false);
+	}
 	_update_title();
 	scene_tabs->update_scene_tabs();
 }
@@ -5056,28 +5061,6 @@ void EditorNode::_inspect_locked_object(Object *p_object, const String &p_proper
 	_update_document_context_lock();
 }
 
-void EditorNode::_apply_locked_history() {
-	if (!document_context_locked) {
-		return;
-	}
-	Node *locked_root = ObjectDB::get_instance<Node>(locked_scene_root);
-	if (!locked_root) {
-		return;
-	}
-	for (int scene = 0; scene < editor_data.get_edited_scene_count(); scene++) {
-		if (editor_data.get_edited_scene_root(scene) == locked_root) {
-			const int locked_history = editor_data.get_scene_history_id(scene);
-			EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-			// A document activated during the lock already set its own history. Keep it for unlocking.
-			if (undo_redo->get_active_document_history() != locked_history) {
-				history_before_lock = undo_redo->get_active_document_history();
-			}
-			undo_redo->set_active_document_history(locked_history);
-			return;
-		}
-	}
-}
-
 void EditorNode::_save_document_state(const String &p_path) {
 	if (p_path.is_empty()) {
 		return;
@@ -5214,9 +5197,9 @@ void EditorNode::_apply_document_context(const DocumentContext &p_context) {
 	applying_document_context = false;
 }
 
-void EditorNode::_begin_document_activation(const String &p_path) {
+void EditorNode::_begin_document_activation(const String &p_path, bool p_save_current) {
 	const String current_document = scene_tabs ? scene_tabs->get_active_document() : String();
-	if (!current_document.is_empty()) {
+	if (p_save_current && !current_document.is_empty()) {
 		_save_document_state(current_document);
 	}
 	if (scene_context_active && scene_tabs && scene_tabs->get_active_document().is_empty() && !scene_state_saved_for_document_activation) {
@@ -5248,7 +5231,6 @@ void EditorNode::_finish_document_activation(const String &p_path) {
 		if (!locked_root) {
 			_set_document_context_locked(false);
 		} else {
-			_apply_locked_history();
 			callable_mp(this, &EditorNode::_reapply_locked_context).call_deferred();
 		}
 	} else {
@@ -5283,7 +5265,6 @@ void EditorNode::_finish_scene_document_activation(int p_scene) {
 	if (!document_context_locked) {
 		_apply_document_context(active_document_context);
 	} else {
-		_apply_locked_history();
 		callable_mp(this, &EditorNode::_reapply_locked_context).call_deferred();
 	}
 	scene_context_active = true;
@@ -5305,9 +5286,7 @@ void EditorNode::_set_document_context_locked(bool p_locked) {
 			return;
 		}
 		locked_scene_root = locked_root->get_instance_id();
-		history_before_lock = EditorUndoRedoManager::get_singleton()->get_active_document_history();
 		SceneTreeDock::get_singleton()->set_scene_tree_lock_root(locked_root);
-		_apply_locked_history();
 		Object *current = InspectorDock::get_inspector_singleton()->get_edited_object();
 		if (current && _object_belongs_to_locked_scene(current)) {
 			_inspect_locked_object(current, String(), false);
@@ -5320,8 +5299,6 @@ void EditorNode::_set_document_context_locked(bool p_locked) {
 		locked_document_context = DocumentContext();
 		locked_scene_root = ObjectID();
 		SceneTreeDock::get_singleton()->clear_scene_tree_lock_root();
-		EditorUndoRedoManager::get_singleton()->set_active_document_history(history_before_lock);
-		history_before_lock = EditorUndoRedoManager::INVALID_HISTORY;
 		_apply_document_context(active_document_context);
 		if (!scene_tabs || scene_tabs->get_active_document().is_empty()) {
 			Node *scene = editor_data.get_edited_scene_root();
@@ -5457,7 +5434,6 @@ void EditorNode::_set_current_scene_nocheck(int p_idx, bool p_ignore_state) {
 
 	changing_scene = false;
 	if (document_context_locked) {
-		_apply_locked_history();
 		callable_mp(this, &EditorNode::_reapply_locked_context).call_deferred();
 	}
 

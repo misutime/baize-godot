@@ -165,6 +165,7 @@ public:
 	int get_option_tab() const;
 
 	void update_scene_tabs();
+	void restore_active_document(bool p_save_current);
 	void open_document(const String &p_path, const String &p_title, const Ref<Texture2D> &p_icon, const Callable &p_activate, const Callable &p_save, const Callable &p_close, const Callable &p_navigate, const Callable &p_save_as, bool p_activate_document, const String &p_restore_path = String());
 	void set_document_title(const String &p_path, const String &p_title);
 	void set_document_tooltip(const String &p_path, const String &p_tooltip);

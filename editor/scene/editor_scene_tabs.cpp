@@ -347,6 +347,20 @@ void EditorSceneTabs::_activate_document(const String &p_path) {
 	_save_layout_delayed();
 }
 
+void EditorSceneTabs::restore_active_document(bool p_save_current) {
+	const String path = active_document;
+	const int index = _find_document(path);
+	if (index < 0) {
+		return;
+	}
+	EditorNode::get_singleton()->_begin_document_activation(path, p_save_current);
+	const Callable activate = documents[index].activate;
+	activate.call();
+	if (active_document == path) {
+		EditorNode::get_singleton()->_finish_document_activation(path);
+	}
+}
+
 void EditorSceneTabs::_restore_main_screen() {
 	EditorDock *screen = Object::cast_to<EditorDock>(ObjectDB::get_instance(previous_main_screen));
 	previous_main_screen = ObjectID();
@@ -411,9 +425,7 @@ void EditorSceneTabs::open_document(const String &p_path, const String &p_title,
 	if (active_document != p_path) {
 		_request_navigation(callable_mp(this, &EditorSceneTabs::_activate_document).bind(p_path));
 	} else {
-		EditorNode::get_singleton()->_begin_document_activation(p_path);
-		documents[_find_document(p_path)].activate.call();
-		EditorNode::get_singleton()->_finish_document_activation(p_path);
+		restore_active_document(true);
 	}
 }
 

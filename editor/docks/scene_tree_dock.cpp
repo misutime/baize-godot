@@ -112,6 +112,9 @@ static void _restore_treeitem_custom_color(TreeItem *p_item) {
 }
 
 void SceneTreeDock::_inspect_hovered_node() {
+	if (locked_read_only) {
+		return;
+	}
 	Tree *tree = scene_tree->get_scene_tree();
 	if (!tree->get_rect().has_point(tree->get_local_mouse_position())) {
 		return;
@@ -160,6 +163,9 @@ void SceneTreeDock::_reset_hovering_timer() {
 }
 
 void SceneTreeDock::input(const Ref<InputEvent> &p_event) {
+	if (locked_read_only) {
+		return;
+	}
 	ERR_FAIL_COND(p_event.is_null());
 
 	Ref<InputEventMouseButton> mb = p_event;
@@ -192,6 +198,9 @@ void SceneTreeDock::input(const Ref<InputEvent> &p_event) {
 
 void SceneTreeDock::shortcut_input(const Ref<InputEvent> &p_event) {
 	ERR_FAIL_COND(p_event.is_null());
+	if (locked_read_only) {
+		return;
+	}
 
 	Control *focus_owner = get_viewport()->gui_get_focus_owner();
 	if (focus_owner && focus_owner->is_text_field()) {
@@ -296,6 +305,9 @@ void SceneTreeDock::shortcut_input(const Ref<InputEvent> &p_event) {
 }
 
 void SceneTreeDock::_scene_tree_gui_input(Ref<InputEvent> p_event) {
+	if (locked_read_only) {
+		return;
+	}
 	Ref<InputEventMouseButton> mouse = p_event;
 	if (mouse.is_valid() && mouse->is_pressed() && mouse->get_button_index() == MouseButton::LEFT && mouse->is_double_click()) {
 		Tree *tree = scene_tree->get_scene_tree();
@@ -674,6 +686,9 @@ bool SceneTreeDock::_track_inherit(const String &p_target_scene_path, Node *p_de
 }
 
 void SceneTreeDock::_tool_selected(int p_tool, bool p_confirm_override) {
+	if (locked_read_only) {
+		return;
+	}
 	current_option = p_tool;
 
 	switch (p_tool) {
@@ -1998,6 +2013,9 @@ void SceneTreeDock::_handle_select(Node *p_node) {
 }
 
 void SceneTreeDock::_node_selected() {
+	if (locked_read_only) {
+		return;
+	}
 	Node *node = scene_tree->get_selected();
 
 	if (!node) {
@@ -4666,6 +4684,9 @@ bool SceneTreeDock::_open_animation_node(Node *p_node) {
 }
 
 void SceneTreeDock::_node_activated() {
+	if (locked_read_only) {
+		return;
+	}
 	Node *node = scene_tree->get_selected();
 	if (node) {
 		_open_animation_node(node);
@@ -4673,6 +4694,9 @@ void SceneTreeDock::_node_activated() {
 }
 
 void SceneTreeDock::_focus_node() {
+	if (locked_read_only) {
+		return;
+	}
 	Node *node = scene_tree->get_selected();
 	// This method handles the item_icon_double_clicked signal and there is no guarantee anything is actually selected.
 	if (!node) {
@@ -5206,6 +5230,7 @@ void SceneTreeDock::set_locked_read_only(bool p_read_only) {
 		return;
 	}
 	locked_read_only = p_read_only;
+	scene_tree->set_reference_only(p_read_only);
 	_feature_profile_changed();
 }
 

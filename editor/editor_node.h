@@ -352,7 +352,6 @@ private:
 	DocumentContext active_document_context;
 	DocumentContext locked_document_context;
 	ObjectID locked_scene_root;
-	int history_before_lock = EditorUndoRedoManager::INVALID_HISTORY;
 	HashMap<String, SavedDocumentState> document_states;
 	String pending_document_path;
 	bool pending_document_context = false;
@@ -658,14 +657,13 @@ private:
 	void _restore_scene_document_context(int p_scene);
 	void _inspect_locked_object(Object *p_object, const String &p_property, bool p_inspector_only);
 	bool _object_belongs_to_locked_scene(const Object *p_object) const;
-	void _apply_locked_history();
 	void _save_document_state(const String &p_path);
 	bool _restore_document_state(const String &p_path);
 	void _forget_document_state(const String &p_path);
 	void _refresh_document_context_title();
 	void _reapply_locked_context();
 	void _update_document_context_lock();
-	void _begin_document_activation(const String &p_path);
+	void _begin_document_activation(const String &p_path, bool p_save_current = true);
 	void _finish_document_activation(const String &p_path);
 	void _begin_scene_document_activation();
 	void _finish_scene_document_activation(int p_scene);

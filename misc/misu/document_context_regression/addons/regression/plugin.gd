@@ -190,6 +190,16 @@ func check_pinned_tab(p_tabs: TabBar, p_path: String) -> void:
 	check(false, "the pinned tab menu offers Close Tab")
 
 
+func run_history_command(shortcut_name: String) -> bool:
+	var shortcut := EditorInterface.get_editor_settings().get_shortcut(shortcut_name)
+	for menu: PopupMenu in EditorInterface.get_base_control().find_children("*", "PopupMenu", true, false):
+		for index: int in menu.item_count:
+			if menu.get_item_shortcut(index) == shortcut:
+				menu.id_pressed.emit(menu.get_item_id(index))
+				return true
+	return false
+
+
 func inspector_read_only() -> bool:
 	var properties := EditorInterface.get_inspector().find_children("*", "EditorProperty", true, false)
 	return properties.size() > 0 and (properties[0] as EditorProperty).read_only
@@ -313,6 +323,10 @@ func run() -> void:
 	check(EditorInterface.get_inspector().get_edited_object() == marker_a, "marker A is pinned before locking")
 	var undo_redo := EditorInterface.get_editor_undo_redo()
 	var history_a := undo_redo.get_object_history_id(marker_a)
+	undo_redo.create_action("Rename locked marker")
+	undo_redo.add_do_property(marker_a, "editor_description", "edited while locked")
+	undo_redo.add_undo_property(marker_a, "editor_description", marker_a.editor_description)
+	undo_redo.commit_action()
 	if lock_button:
 		lock_button.button_pressed = true
 		lock_button.pressed.emit()
@@ -334,18 +348,27 @@ func run() -> void:
 	await settle()
 	check(EditorInterface.get_inspector().get_edited_object() == marker_a, "locked inspector ignores selection changes")
 	check(scene_tree_root_name() == "SceneA", "locked scene tree ignores scene B selection changes")
+	var locked_tree := EditorInterface.get_base_control().find_child("SceneTreeEditorTree", true, false) as Tree
+	locked_tree.nothing_selected.emit()
+	check(EditorInterface.get_selection().get_selected_nodes().has(marker_b), "clicking empty space in the reference tree keeps the active scene selection")
+	var locked_item := locked_tree.get_root()
+	if locked_item:
+		locked_tree.multi_selected.emit(locked_item, 0, true)
+	check(EditorInterface.get_selection().get_selected_nodes() == [marker_b], "reference tree selection never inserts a detached node")
 	check(inspector_read_only(), "the locked scene is read-only while another scene is current")
 	check(undo_redo.get_object_history_id(marker_a) == history_a, "locked scene nodes keep their own scene history, got %d instead of %d" % [undo_redo.get_object_history_id(marker_a), history_a])
 	var history_b := undo_redo.get_object_history_id(marker_b) if marker_b else -1
 	check(history_b != history_a, "the two scenes use different histories")
-	undo_redo.create_action("Rename locked marker")
-	undo_redo.add_do_property(marker_a, "editor_description", "edited while locked")
-	undo_redo.add_undo_property(marker_a, "editor_description", marker_a.editor_description)
-	undo_redo.commit_action()
-	check(undo_redo.get_history_undo_redo(history_a).has_undo(), "an edit of the locked scene lands in the locked scene history")
+	check(undo_redo.get_history_undo_redo(history_a).has_undo(), "the reference scene retains its previous history")
 	check(history_b < 0 or not undo_redo.get_history_undo_redo(history_b).has_undo(), "the active scene history stays untouched")
-	undo_redo.get_history_undo_redo(history_a).undo()
-	check(marker_a.editor_description == "", "undo while locked reverts the locked scene edit")
+	undo_redo.create_action("Edit active marker")
+	undo_redo.add_do_property(marker_b, "editor_description", "active edit")
+	undo_redo.add_undo_property(marker_b, "editor_description", marker_b.editor_description)
+	undo_redo.commit_action()
+	check(run_history_command("ui_undo") and marker_b.editor_description.is_empty(), "editor Undo targets the active scene")
+	check(marker_a.editor_description == "edited while locked", "global Undo leaves the locked reference intact")
+	check(run_history_command("ui_redo") and marker_b.editor_description == "active edit", "editor Redo targets the active scene")
+	run_history_command("ui_undo")
 	if lock_button:
 		lock_button.button_pressed = false
 		lock_button.pressed.emit()
@@ -388,6 +411,19 @@ func run() -> void:
 		await check_pinned_tab(tabs, "editor://context-resource")
 	else:
 		check(false, "scene tab bar exists")
+
+	begin("closing the background edited scene preserves the resource workspace")
+	EditorInterface.save_scene_as("res://scene_b.tscn", false)
+	EditorInterface.open_editor_document("editor://context-resource", "ContextResource", null, inspect_context_resource, Callable(), Callable(), Callable(), Callable(), true)
+	await settle()
+	for index in tabs.tab_count:
+		if tabs.get_tab_tooltip(index).ends_with("scene_b.tscn"):
+			tabs.tab_close_pressed.emit(index)
+			break
+	await settle(15)
+	check(not EditorInterface.get_open_scenes().has("res://scene_b.tscn"), "background scene was closed")
+	check(EditorInterface.get_active_editor_document() == "editor://context-resource", "resource tab remains active")
+	check(EditorInterface.get_inspector().get_edited_object() == resource_document, "resource inspector is restored")
 
 	write_results()
 	var failed := results.filter(func(entry: Dictionary) -> bool: return not entry["passed"])
