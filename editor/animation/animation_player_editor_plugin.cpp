@@ -2607,7 +2607,10 @@ void AnimationPlayerEditorPlugin::_update_dummy_player(AnimationMixer *p_mixer) 
 
 bool AnimationPlayerEditorPlugin::handles(Object *p_object) const {
 	const AnimationPlayer *selected = Object::cast_to<AnimationPlayer>(p_object);
-	return selected && selected->get_skeleton_definition().is_null();
+	if (selected) {
+		return selected->get_skeleton_definition().is_null();
+	}
+	return Object::cast_to<AnimationMixer>(p_object) && !Object::cast_to<AnimationTree>(p_object);
 }
 
 void AnimationPlayerEditorPlugin::make_visible(bool p_visible) {

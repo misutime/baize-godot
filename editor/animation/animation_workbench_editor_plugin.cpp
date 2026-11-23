@@ -3197,6 +3197,15 @@ void AnimationWorkbenchEditorPlugin::save_external_data() {
 	}
 }
 
+String AnimationWorkbenchEditorPlugin::get_scene_unsaved_status(const Node *p_scene) const {
+	for (const KeyValue<ObjectID, Draft> &entry : drafts) {
+		if (entry.value.scene == p_scene->get_instance_id() && entry.value.dirty()) {
+			return TTR("Animation workbench has unsaved clip edits.");
+		}
+	}
+	return String();
+}
+
 String AnimationWorkbenchEditorPlugin::get_unsaved_status(const String &p_scene) const {
 	for (const KeyValue<ObjectID, Draft> &draft : drafts) {
 		Node *root = Object::cast_to<Node>(ObjectDB::get_instance(draft.value.scene));

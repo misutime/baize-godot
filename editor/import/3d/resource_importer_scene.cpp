@@ -3385,7 +3385,6 @@ Error ResourceImporterScene::_prepare_skeletal_assets(Node *p_scene, const Strin
 		const String base = p_source.get_file().get_basename() + (skeletons.size() > 1 ? "_" + identity.validate_filename() : String());
 		const String model_path = update_mesh.is_empty() ? _animation_asset_path(folder, base, "skmesh") : update_mesh;
 		const bool generated_definition = definition_path.is_empty();
-		bool save_definition = generated_definition;
 		Ref<SkeletonDefinition> definition;
 		if (definition_path.is_empty()) {
 			definition_path = _animation_asset_path(folder, base, "sk");
@@ -3420,11 +3419,7 @@ Error ResourceImporterScene::_prepare_skeletal_assets(Node *p_scene, const Strin
 		}
 		Error err = DirAccess::make_dir_recursive_absolute(definition_path.get_base_dir());
 		ERR_FAIL_COND_V(err != OK, err);
-		if (update_mesh.is_empty() && definition->get_preview_mesh().is_empty() && has_model) {
-			save_definition = true;
-			definition->set_preview_mesh(model_path);
-		}
-		if (save_definition) {
+		if (generated_definition) {
 			err = ResourceSaver::save(definition, definition_path);
 			ERR_FAIL_COND_V(err != OK, err);
 			definition->set_path(definition_path, true);
@@ -3625,10 +3620,16 @@ Error ResourceImporterScene::_prepare_skeletal_assets(Node *p_scene, const Strin
 			}
 		}
 		r_assets.push_back(packed);
-		if (save_definition && definition->get_preview_mesh() == model_path) {
+		if (update_mesh.is_empty() && definition->get_preview_mesh().is_empty()) {
 			definition->set_preview_mesh(model_path);
 			err = ResourceSaver::save(definition, definition_path);
-			ERR_FAIL_COND_V(err != OK, err);
+			if (err != OK) {
+				definition->set_preview_mesh(String());
+				return err;
+			}
+			if (!generated_definition) {
+				saved_files.push_back(definition_path);
+			}
 		}
 		report["completed"] = true;
 	}

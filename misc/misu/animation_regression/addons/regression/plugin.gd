@@ -1061,6 +1061,15 @@ func run() -> void:
 	begin("first scene save keeps a single player document and closing the scene removes it")
 	await verify_first_scene_save()
 
+	begin("an independent clip draft does not block closing a clean untitled scene")
+	await verify_untitled_clip_scope(clip_path)
+
+	begin("an untitled scene still prompts for its own workbench draft")
+	await verify_owned_untitled_draft()
+
+	begin("canceling or failing Save As abandons the pending quit")
+	await verify_aborted_save_as()
+
 	begin("a multi-skeleton GLB keeps completed groups when a later group fails")
 	verify_partial_skeleton_import()
 
@@ -1089,7 +1098,7 @@ func verify_partial_skeleton_import() -> void:
 	check(probe.error == OK and groups.size() == 2, "fixture imports two separate skeletons")
 	if groups.size() == 2:
 		var target := "res://pair_partial"
-		var blocked := target.path_join(String(groups[1].definition).get_file())
+		var blocked := target.path_join(String(groups[1].model).get_file())
 		DirAccess.make_dir_recursive_absolute(blocked)
 		var partial := EditorInterface.import_animation_assets(pair_file, target, options)
 		var attempted := reports(partial)
@@ -1100,21 +1109,14 @@ func verify_partial_skeleton_import() -> void:
 			for saved: String in attempted[0].saved_files:
 				check(FileAccess.file_exists(saved) and partial.message.contains(saved), "retained output " + saved)
 			check(cold(attempted[0].model) is PackedScene and cold(attempted[0].definition) is SkeletonDefinition, "the first group's model and skeleton still load")
-			check(attempted[1].saved_files.is_empty(), "failed output is never listed as saved")
+			var partial_definition := cold(attempted[1].definition) as SkeletonDefinition
+			check(attempted[1].saved_files == [attempted[1].definition], "only the saved skeleton is reported for the failed group")
+			check(partial_definition != null and partial_definition.preview_mesh.is_empty(), "the retained skeleton has no missing preview mesh")
 
 
 func verify_first_scene_save() -> void:
-	check(run_history_command("editor/new_scene"), "New Scene menu action exists")
-	await settle()
-	var dock := EditorInterface.get_base_control().find_children("*", "SceneTreeDock", true, false)[0]
-	for button: Button in dock.find_children("*", "Button", true, false):
-		if button.is_visible_in_tree() and button.icon == button.get_theme_icon("Node3D", "EditorIcons"):
-			button.pressed.emit()
-			break
-	await settle()
-	var root := EditorInterface.get_edited_scene_root()
-	if not root is Node3D or not root.scene_file_path.is_empty():
-		check(false, "created an untitled 3D scene")
+	var root := await create_untitled_scene()
+	if not root:
 		return
 	var player := AnimationPlayer.new()
 	player.name = "Player"
@@ -1412,3 +1414,131 @@ func find_clip_item(p_list: Tree, p_name: StringName) -> TreeItem:
 			if item.get_metadata(0) is StringName and item.get_metadata(0) == p_name:
 				return item
 	return null
+
+
+func create_untitled_scene() -> Node:
+	check(run_history_command("editor/new_scene"), "New Scene menu action exists")
+	await settle()
+	var dock := EditorInterface.get_base_control().find_children("*", "SceneTreeDock", true, false)[0]
+	for button: Button in dock.find_children("*", "Button", true, false):
+		if button.is_visible_in_tree() and button.icon == button.get_theme_icon("Node3D", "EditorIcons"):
+			button.pressed.emit()
+			break
+	await settle()
+	var root := EditorInterface.get_edited_scene_root()
+	if not root is Node3D or not root.scene_file_path.is_empty():
+		check(false, "created an untitled 3D scene")
+		return null
+	return root
+
+
+func verify_untitled_clip_scope(clip_path: String) -> void:
+	var root := await create_untitled_scene()
+	if not root:
+		return
+	var undo := EditorInterface.get_editor_undo_redo()
+	undo.clear_history(undo.get_object_history_id(root), false)
+	var workbench := EditorInterface.get_animation_workbench()
+	workbench.open_resource(load(clip_path))
+	await settle()
+	check(workbench.delete_range(0.0, 0.1) == OK, workbench.get_last_error())
+	EditorInterface.activate_scene_document()
+	await settle()
+	var tabs := find_scene_tabs()
+	tabs.tab_close_pressed.emit(tabs.current_tab)
+	await settle()
+	check(not is_instance_valid(root), "the clean untitled scene closed without a global save prompt")
+	workbench.open_resource(load(clip_path))
+	await settle()
+	check(workbench.get_state()["clip_modified"], "the independent clip stayed dirty")
+	workbench.undo_edit()
+
+
+func visible_confirmation() -> ConfirmationDialog:
+	for dialog: ConfirmationDialog in get_tree().root.find_children("*", "ConfirmationDialog", true, false):
+		if dialog.visible:
+			return dialog
+	return null
+
+
+func verify_owned_untitled_draft() -> void:
+	var root := await create_untitled_scene()
+	if not root:
+		return
+	var player := AnimationPlayer.new()
+	root.add_child(player)
+	player.owner = root
+	var library := AnimationLibrary.new()
+	library.add_animation(&"Local", Animation.new())
+	player.add_animation_library(&"", library)
+	var workbench := EditorInterface.get_animation_workbench()
+	workbench.open_player(player)
+	await settle()
+	workbench.select_animation(&"Local")
+	check(workbench.set_loop_mode(Animation.LOOP_LINEAR) == OK, "edited an embedded clip")
+	var undo := EditorInterface.get_editor_undo_redo()
+	undo.clear_history(undo.get_object_history_id(root), false)
+	EditorInterface.activate_scene_document()
+	await settle()
+	var tabs := find_scene_tabs()
+	tabs.tab_close_pressed.emit(tabs.current_tab)
+	await settle()
+	var dialog := visible_confirmation()
+	check(dialog != null and is_instance_valid(root), "the owning untitled scene prompts before closing")
+	if dialog:
+		dialog.get_cancel_button().pressed.emit()
+		await settle()
+	if is_instance_valid(root):
+		EditorInterface.save_scene_as("res://owned-draft.tscn", false)
+		var saved := (cold("res://owned-draft.tscn") as PackedScene).instantiate()
+		var saved_player := saved.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+		check(saved_player.get_animation(&"Local").loop_mode == Animation.LOOP_LINEAR, "first save persists its own draft")
+		saved.free()
+
+
+func verify_aborted_save_as() -> void:
+	# Only this scene should require confirmation in the quit sequence.
+	for scene in EditorInterface.get_open_scene_roots():
+		if not scene.scene_file_path.is_empty():
+			check(EditorInterface.save_scene_root(scene) == OK, "save previous fixture")
+	var root := await create_untitled_scene()
+	if not root:
+		return
+	root.editor_description = "pending Save As"
+	EditorInterface.mark_scene_as_unsaved()
+	DirAccess.make_dir_recursive_absolute("res://blocked.tscn")
+	for cancel: bool in [true, false]:
+		EditorInterface.open_scene_from_path("res://door.tscn")
+		await settle()
+		check(run_history_command("editor/file_quit"), "request quit")
+		await settle()
+		var dialog := visible_confirmation()
+		if not dialog:
+			check(false, "quit prompts to save the untitled scene")
+			return
+		dialog.get_ok_button().pressed.emit()
+		await settle()
+		var picker := visible_confirmation() as FileDialog
+		if not picker:
+			check(false, "Save As file dialog appeared")
+			return
+		if cancel:
+			picker.get_cancel_button().pressed.emit()
+		else:
+			picker.hide()
+			picker.file_selected.emit("res://blocked.tscn")
+		await settle()
+		for warning: AcceptDialog in get_tree().root.find_children("*", "AcceptDialog", true, false):
+			if warning.visible:
+				warning.hide()
+		var tabs := find_scene_tabs()
+		for index in tabs.tab_count:
+			if tabs.get_tab_tooltip(index).ends_with("door.tscn"):
+				tabs.tab_close_pressed.emit(index)
+				break
+		await settle()
+		check(is_instance_valid(root) and root.scene_file_path.is_empty(), "untitled scene survives a later independent close")
+		check(not EditorInterface.get_open_scenes().has("res://door.tscn"), "only the requested tab closed")
+	if is_instance_valid(root):
+		EditorInterface.save_scene_as("res://recovered.tscn", false)
+		check(root.scene_file_path == "res://recovered.tscn", "Save As can be retried")

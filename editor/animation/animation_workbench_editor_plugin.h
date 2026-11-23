@@ -363,6 +363,7 @@ public:
 	void make_visible(bool p_visible) override {}
 	Error save_clip_drafts(Node *p_scene);
 	void save_external_data() override;
+	String get_scene_unsaved_status(const Node *p_scene) const override;
 	String get_unsaved_status(const String &p_scene = "") const override;
 	void open_player(AnimationPlayer *p_player);
 	void open_resource(const Ref<Resource> &p_resource);
