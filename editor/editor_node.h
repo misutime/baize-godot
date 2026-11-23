@@ -673,7 +673,7 @@ private:
 	String _get_document_context_description() const;
 	void _nav_to_selected_scene();
 	bool _validate_scene_recursive(const String &p_filename, Node *p_node);
-	void _save_scene(String p_file, int idx = -1);
+	Error _save_scene(String p_file, int idx = -1, bool p_save_plugin_data = true);
 	void _save_all_scenes();
 	int _next_unsaved_scene(bool p_valid_filename, int p_start = 0);
 	void _discard_changes(const String &p_str = String());
@@ -1053,6 +1053,7 @@ public:
 	Ref<Script> get_object_custom_type_base(const Object *p_object) const;
 	StringName get_object_custom_type_name(const Object *p_object) const;
 	Ref<Texture2D> get_object_icon(const Object *p_object, const String &p_fallback = "");
+	Ref<Texture2D> get_custom_resource_file_icon(const String &p_path, const String &p_fallback = String());
 	Ref<Texture2D> get_class_icon(const String &p_class, const String &p_fallback = "");
 
 	bool is_object_of_custom_type(const Object *p_object, const StringName &p_class);
@@ -1075,6 +1076,7 @@ public:
 		}
 	}
 
+	Error save_scene_resources(const String &p_file, bool p_save_plugin_data = true, int p_scene_idx = -1) { return _save_scene(p_file, p_scene_idx, p_save_plugin_data); }
 
 	bool close_scene();
 
