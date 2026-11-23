@@ -425,6 +425,64 @@ func run() -> void:
 	check(EditorInterface.get_active_editor_document() == "editor://context-resource", "resource tab remains active")
 	check(EditorInterface.get_inspector().get_edited_object() == resource_document, "resource inspector is restored")
 
+	if OS.get_name() == "Windows" and EditorInterface.get_editor_settings().get_setting("filesystem/on_save/safe_save_on_backup_then_rename"):
+		EditorInterface.activate_scene_document()
+		await settle()
+		for scene in EditorInterface.get_open_scene_roots():
+			if not scene.scene_file_path.is_empty():
+				check(EditorInterface.save_scene_root(scene) == OK, "earlier fixture saved")
+		for action: String in ["editor/reload_saved_scene", "editor/close_all_scenes", "editor/file_quit"]:
+			begin("failed save cancels " + action + " and permits a retry")
+			await check_failed_scene_save(action)
+
 	write_results()
 	var failed := results.filter(func(entry: Dictionary) -> bool: return not entry["passed"])
 	get_tree().quit(0 if failed.is_empty() else 1)
+
+
+func check_failed_scene_save(action: String) -> void:
+	var path := "res://" + action.get_file() + ".tscn"
+	var other := "res://" + action.get_file() + "_other.tscn"
+	make_scene(path, "Pending", "Marker")
+	make_scene(other, "Other", "Marker")
+	EditorInterface.open_scene_from_path(path)
+	await settle()
+	var scene := EditorInterface.get_edited_scene_root()
+	scene.editor_description = "pending edit"
+	EditorInterface.mark_scene_as_unsaved()
+	if action != "editor/reload_saved_scene":
+		EditorInterface.open_scene_from_path(other)
+		await settle()
+	var lock := FileAccess.open(path, FileAccess.READ)
+	check(lock != null, "hold target file open")
+	check(run_history_command(action), "menu command dispatched")
+	await settle()
+	var confirmed := false
+	for dialog: ConfirmationDialog in get_tree().root.find_children("*", "ConfirmationDialog", true, false):
+		if dialog.visible:
+			confirmed = true
+			dialog.get_ok_button().pressed.emit()
+			break
+	check(confirmed, "save confirmation appeared")
+	await settle()
+	lock.close()
+	for dialog: AcceptDialog in get_tree().root.find_children("*", "AcceptDialog", true, false):
+		if dialog.visible:
+			dialog.hide()
+	if not is_instance_valid(scene):
+		check(false, "failed save destroyed the edited scene")
+		return
+	check(scene.editor_description == "pending edit", "failed save preserved the edit")
+	if action != "editor/reload_saved_scene":
+		var tabs := find_scene_tabs()
+		for index in tabs.tab_count:
+			if tabs.get_tab_tooltip(index).ends_with(other.get_file()):
+				tabs.tab_close_pressed.emit(index)
+				break
+		await settle()
+		check(not EditorInterface.get_open_scenes().has(other), "the clean tab closes independently")
+		check(EditorInterface.get_open_scenes().has(path), "the failed tab remains open")
+	check(EditorInterface.save_scene_root(scene) == OK, "retry saves the edited scene")
+	var fresh := (ResourceLoader.load(path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE_DEEP) as PackedScene).instantiate()
+	check(fresh.editor_description == "pending edit", "reload from disk confirms retry")
+	fresh.free()

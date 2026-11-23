@@ -363,7 +363,7 @@ private:
 	uint64_t document_activation_serial = 0;
 
 	int tab_closing_idx = 0;
-	List<String> tabs_to_close;
+	List<int> tabs_to_close;
 	List<int> scenes_to_save_as;
 	int tab_closing_menu_option = -1;
 
@@ -644,7 +644,7 @@ private:
 
 	void _update_undo_redo_allowed();
 
-	int _save_external_resources(bool p_also_save_external_data = false);
+	Error _save_external_resources(bool p_also_save_external_data = false, int *r_saved = nullptr);
 	void _save_scene_silently();
 
 	void _set_current_scene(int p_idx);
@@ -677,6 +677,8 @@ private:
 	void _discard_changes(const String &p_str = String());
 	void _scene_tab_closed(int p_tab);
 	void _cancel_close_scene_tab();
+	void _cancel_scene_save_as();
+	String _get_scene_plugin_unsaved_status(const Node *p_scene);
 	void _cancel_confirmation();
 
 	void _prepare_save_confirmation_popup();
@@ -1066,12 +1068,8 @@ public:
 
 	Control *get_gui_base() { return gui_base; }
 
-	void save_scene_to_path(String p_file, bool p_with_preview = true) {
-		if (p_with_preview) {
-			_save_scene_with_preview(p_file);
-		} else {
-			_save_scene(p_file);
-		}
+	Error save_scene_to_path(const String &p_file, bool p_with_preview = true) {
+		return p_with_preview ? _save_scene_with_preview(p_file) : _save_scene(p_file);
 	}
 
 	Error save_scene_resources(const String &p_file, bool p_save_plugin_data = true, int p_scene_idx = -1) { return _save_scene(p_file, p_scene_idx, p_save_plugin_data); }

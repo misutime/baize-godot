@@ -975,8 +975,7 @@ Error EditorInterface::save_scene() {
 		return ERR_CANT_CREATE;
 	}
 
-	save_scene_as(get_edited_scene_root()->get_scene_file_path());
-	return OK;
+	return EditorNode::get_singleton()->save_scene_to_path(get_edited_scene_root()->get_scene_file_path());
 }
 
 Error EditorInterface::save_scene_root(Node *p_root) {
