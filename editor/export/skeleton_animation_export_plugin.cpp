@@ -30,29 +30,30 @@
 
 #include "skeleton_animation_export_plugin.h"
 
+#include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "editor/file_system/editor_file_system.h"
 #include "scene/resources/skeleton_definition.h"
 
-static void hash_clip_paths(EditorFileSystemDirectory *p_directory, uint32_t &r_hash) {
+static void hash_clip_dependencies(EditorFileSystemDirectory *p_directory, uint32_t &r_hash) {
 	for (int i = 0; i < p_directory->get_file_count(); i++) {
 		const String path = p_directory->get_file_path(i);
 		if (path.get_extension().to_lower() == "skanim") {
 			r_hash = hash_murmur3_one_64(path.hash64(), r_hash);
+			r_hash = hash_murmur3_one_64(FileAccess::get_md5(path).hash64(), r_hash);
 		}
 	}
 	for (int i = 0; i < p_directory->get_subdir_count(); i++) {
-		hash_clip_paths(p_directory->get_subdir(i), r_hash);
+		hash_clip_dependencies(p_directory->get_subdir(i), r_hash);
 	}
 }
 
 uint64_t SkeletonAnimationExportPlugin::_get_customization_configuration_hash() const {
-	// The baked list depends on which clip files exist, not on the skeleton file's content,
-	// so the set of clip paths decides whether cached exports are still valid.
+	// Rebinding a clip changes the baked library even when its path stays the same.
 	uint32_t hash = HASH_MURMUR3_SEED;
 	EditorFileSystemDirectory *filesystem = EditorFileSystem::get_singleton()->get_filesystem();
 	if (filesystem) {
-		hash_clip_paths(filesystem, hash);
+		hash_clip_dependencies(filesystem, hash);
 	}
 	return hash;
 }

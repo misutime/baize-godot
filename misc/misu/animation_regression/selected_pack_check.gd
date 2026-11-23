@@ -16,6 +16,13 @@ func check_pack() -> void:
 	var player := actor.get_node_or_null("Model/AnimationPlayer") as AnimationPlayer
 	var tree := actor.get_node_or_null("AnimationTree") as AnimationTree
 	var skeleton := actor.get_node_or_null("Model/Skeleton3D") as Skeleton3D
+	if OS.get_cmdline_user_args().has("rebound"):
+		var updated := player != null and player.has_animation(&"Idle") and not player.has_animation(&"Combat/Jump")
+		actor.free()
+		if not updated:
+			printerr("Incremental export retained a clip that now belongs to another skeleton.")
+		quit(0 if updated else 1)
+		return
 	var passed := (
 		player != null
 		and player.skeleton_definition != null

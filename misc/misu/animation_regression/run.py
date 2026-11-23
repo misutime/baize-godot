@@ -67,6 +67,16 @@ def check_selected_scene_export(godot: str, project: Path, out: Path, timeout: i
                     subprocess.run(
                         [godot, *command], stdout=stream, stderr=subprocess.STDOUT, timeout=timeout, check=True
                     )
+                # Rebind in place, retaining both the path and the export cache from the first pack.
+                clip = catalog / "Combat/Jump.skanim"
+                lines = clip.read_text(encoding="utf-8").splitlines()
+                assert 'skeleton_path = "res://characters/hero.sk"' in lines
+                clip.write_text("\n".join(
+                    'skeleton_path = "res://characters/copy.sk"' if line.startswith("skeleton_path = ") else line
+                    for line in lines if not line.startswith("_skeleton_uid = ")
+                ) + "\n", encoding="utf-8")
+                subprocess.run([godot, *commands[0]], stdout=stream, stderr=subprocess.STDOUT, timeout=timeout, check=True)
+                subprocess.run([godot, *commands[1], "--", "rebound"], stdout=stream, stderr=subprocess.STDOUT, timeout=timeout, check=True)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 return False
         return "SELECTED_ANIMATION_PACK_PASS" in log.read_text(encoding="utf-8", errors="replace")
