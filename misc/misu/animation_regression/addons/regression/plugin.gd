@@ -684,7 +684,9 @@ func run() -> void:
 	time_clip.add_marker("last", 2.0)
 	time_clip.add_marker("after", 2.1)
 	named_library.add_animation(&"Close", time_clip)
-	plain.add_animation_library(&"Door", named_library)
+	var library_path := "res://door_library.tres"
+	check(ResourceSaver.save(named_library, library_path, ResourceSaver.FLAG_CHANGE_PATH) == OK, "external library saved")
+	plain.add_animation_library(&"Door", load(library_path))
 	scene_root.add_child(plain)
 	plain.owner = scene_root
 	var sample := Node3D.new()
@@ -833,6 +835,25 @@ func run() -> void:
 	workbench.select_animation(&"Open")
 	check(units.selected == 0, "returning to a sampled clip restores frames")
 
+	begin("saving the owning scene persists a dirty built-in clip before packing")
+	workbench.select_animation(&"Open")
+	check(workbench.delete_range(0.0, 0.1) == OK, workbench.get_last_error())
+	var draft_length: float = workbench.get_current_animation().length
+	check(EditorInterface.save_scene_root(EditorInterface.get_edited_scene_root()) == OK, "scene saves with a pending draft")
+	var saved_door := (ResourceLoader.load("res://door.tscn", "PackedScene", ResourceLoader.CACHE_MODE_IGNORE_DEEP) as PackedScene).instantiate()
+	var saved_door_player := saved_door.get_node("AnimationPlayer") as AnimationPlayer
+	check(is_equal_approx(saved_door_player.get_animation(&"Open").length, draft_length), "a cold read contains the edited clip")
+	check(not workbench.get_state()["clip_modified"], "the written draft is clean")
+	saved_door.free()
+
+	begin("a clip embedded in a standalone library is saved to the library file")
+	workbench.select_animation(&"Door/Close")
+	check(workbench.delete_range(0.0, 0.1) == OK, workbench.get_last_error())
+	var library_length: float = workbench.get_current_animation().length
+	check(workbench.save_animation() == OK, workbench.get_last_error())
+	var saved_library := ResourceLoader.load(library_path, "AnimationLibrary", ResourceLoader.CACHE_MODE_IGNORE_DEEP) as AnimationLibrary
+	check(is_equal_approx(saved_library.get_animation(&"Close").length, library_length), "cold-loaded external library contains the edit")
+
 	begin("a 2D scene keeps the native animation dock and its own main screen")
 	var canvas_root := Node2D.new()
 	canvas_root.name = "Menu"
@@ -904,6 +925,23 @@ func run() -> void:
 	await settle(20)
 	check(EditorInterface.get_active_editor_document() == skeleton_path, "skeleton document opened while locked, active " + EditorInterface.get_active_editor_document())
 	check(EditorInterface.get_inspector().get_edited_object() == locked_root, "inspector stays on the locked scene")
+	var shared_path := "res://lock_test.animtree"
+	check(ResourceSaver.save(AnimationNodeBlendTree.new(), shared_path) == OK, "shared graph created")
+	EditorInterface.edit_resource(load(shared_path))
+	await settle()
+	var context := get_tree().root.find_child("AnimationTreeDocumentContext", true, false)
+	check(context != null and EditorInterface.get_active_editor_document() == shared_path, "shared graph active under scene lock")
+	if context:
+		var working_graph := (context.get_node("AnimationTree") as AnimationTree).tree_root
+		var manager := EditorInterface.get_editor_undo_redo()
+		var old_name := working_graph.resource_name
+		manager.create_action("Edit locked workspace graph", UndoRedo.MERGE_DISABLE, working_graph)
+		manager.add_do_property(working_graph, "resource_name", "Edited graph")
+		manager.add_undo_property(working_graph, "resource_name", old_name)
+		manager.commit_action()
+		check(run_history_command("ui_undo") and working_graph.resource_name == old_name, "global Undo targets the shared graph")
+		check(run_history_command("ui_redo") and working_graph.resource_name == "Edited graph", "global Redo targets the shared graph")
+		run_history_command("ui_undo")
 	lock_button.button_pressed = false
 	lock_button.pressed.emit()
 	await settle(8)
@@ -970,6 +1008,9 @@ func run() -> void:
 	begin("creating an AnimationTree includes its embedded BlendTree in one scene action")
 	await verify_animation_tree_defaults()
 
+	begin("first scene save keeps a single player document and closing the scene removes it")
+	await verify_first_scene_save()
+
 	begin("the editor process ends cleanly while the owning skeleton document is active")
 	workbench.open_resource(load(clip_path))
 	await settle(20)
@@ -977,6 +1018,43 @@ func run() -> void:
 
 	write_results()
 	get_tree().quit(1 if results.any(func(entry: Dictionary) -> bool: return not entry["passed"]) else 0)
+
+
+func verify_first_scene_save() -> void:
+	check(run_history_command("editor/new_scene"), "New Scene menu action exists")
+	await settle()
+	var dock := EditorInterface.get_base_control().find_children("*", "SceneTreeDock", true, false)[0]
+	for button: Button in dock.find_children("*", "Button", true, false):
+		if button.is_visible_in_tree() and button.icon == button.get_theme_icon("Node3D", "EditorIcons"):
+			button.pressed.emit()
+			break
+	await settle()
+	var root := EditorInterface.get_edited_scene_root()
+	if not root is Node3D or not root.scene_file_path.is_empty():
+		check(false, "created an untitled 3D scene")
+		return
+	var player := AnimationPlayer.new()
+	player.name = "Player"
+	root.add_child(player)
+	player.owner = root
+	check(EditorInterface.open_animation_node(player), "opened the new player")
+	await settle()
+	var original_key := EditorInterface.get_active_editor_document()
+	var tabs := find_scene_tabs()
+	var tab_count := tabs.tab_count
+	var path := "res://first-save.tscn"
+	EditorInterface.save_scene_as(path, false)
+	check(root.scene_file_path == path, "scene has its saved path")
+	EditorInterface.open_animation_node(player)
+	await settle()
+	check(EditorInterface.get_active_editor_document() == original_key and tabs.tab_count == tab_count, "reopening the same node reuses its tab")
+	for index in tabs.tab_count:
+		if tabs.get_tab_tooltip(index).ends_with("first-save.tscn"):
+			tabs.tab_close_pressed.emit(index)
+			break
+	await settle()
+	check(not EditorInterface.get_open_scenes().has(path), "saved scene closed")
+	check(find_document_tab(tabs, original_key) < 0, "scene-owned tab was removed")
 
 
 func verify_skmesh_binding(model_path: String) -> void:

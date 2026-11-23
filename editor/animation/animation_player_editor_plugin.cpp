@@ -2484,8 +2484,9 @@ void AnimationPlayerEditorPlugin::_notification(int p_what) {
 			Node3DEditor::get_singleton()->connect(SNAME("transform_3d_key_request"), callable_mp(this, &AnimationPlayerEditorPlugin::_transform_3d_key_request));
 			InspectorDock::get_inspector_singleton()->connect(SNAME("property_keyed"), callable_mp(this, &AnimationPlayerEditorPlugin::_property_keyed));
 			anim_editor->get_track_editor()->connect(SNAME("keying_changed"), callable_mp(this, &AnimationPlayerEditorPlugin::_update_keying));
-			connect("scene_closed", callable_mp(this, &AnimationPlayerEditorPlugin::_scene_closed));
+
 			InspectorDock::get_inspector_singleton()->connect(SNAME("edited_object_changed"), callable_mp(anim_editor->get_track_editor(), &AnimationTrackEditor::update_keying));
+			EditorInterface::get_singleton()->connect("editor_document_restore_requested", callable_mp(this, &AnimationPlayerEditorPlugin::_restore_document));
 			set_force_draw_over_forwarding_enabled();
 		} break;
 	}
@@ -2645,7 +2646,7 @@ bool AnimationPlayerEditorPlugin::handles(Object *p_object) const {
 	return selected && selected->get_skeleton_definition().is_null() && _uses_native_dock(selected);
 }
 
-void AnimationPlayerEditorPlugin::open_document(AnimationMixer *p_mixer) {
+void AnimationPlayerEditorPlugin::open_document(AnimationMixer *p_mixer, bool p_activate) {
 	ERR_FAIL_NULL(p_mixer);
 	if (_uses_native_dock(p_mixer)) {
 		edit(p_mixer);
@@ -2658,12 +2659,27 @@ void AnimationPlayerEditorPlugin::open_document(AnimationMixer *p_mixer) {
 		if (!root || (root != p_mixer && !root->is_ancestor_of(p_mixer))) {
 			continue;
 		}
-		const String scene_path = root->get_scene_file_path().is_empty() ? "unsaved://" + itos(root->get_instance_id()) : root->get_scene_file_path();
-		const String path = scene_path + "::AnimationTracks/" + String(root->get_path_to(p_mixer));
+		const String path = EditorSceneTabs::get_singleton()->get_node_document_path(root, p_mixer, "AnimationTracks");
 		const String scene_name = root->get_scene_file_path().is_empty() ? String(root->get_name()) : root->get_scene_file_path().get_file().get_basename();
 		document_mixers[path] = p_mixer->get_instance_id();
-		EditorSceneTabs::get_singleton()->open_document(path, scene_name + " / " + String(p_mixer->get_name()), anim_editor->get_editor_theme_icon(SNAME("Animation")), callable_mp(this, &AnimationPlayerEditorPlugin::_activate_document).bind(path), callable_mp(this, &AnimationPlayerEditorPlugin::_save_document).bind(path), callable_mp(this, &AnimationPlayerEditorPlugin::_close_document).bind(path), Callable(), Callable(), true);
+		EditorSceneTabs::get_singleton()->open_document(path, scene_name + " / " + String(p_mixer->get_name()), anim_editor->get_editor_theme_icon(SNAME("Animation")), callable_mp(this, &AnimationPlayerEditorPlugin::_activate_document).bind(path), callable_mp(this, &AnimationPlayerEditorPlugin::_save_document).bind(path), callable_mp(this, &AnimationPlayerEditorPlugin::_close_document).bind(path), Callable(), Callable(), p_activate, String(), root, p_mixer);
 		return;
+	}
+}
+
+void AnimationPlayerEditorPlugin::_restore_document(const String &p_path) {
+	if (!p_path.contains("::AnimationTracks/")) {
+		return;
+	}
+	EditorData &scene_data = EditorNode::get_editor_data();
+	for (int i = 0; i < scene_data.get_edited_scene_count(); i++) {
+		Node *root = scene_data.get_edited_scene_root(i);
+		if (root && root->get_scene_file_path() == p_path.get_slice("::", 0)) {
+			if (AnimationMixer *mixer = Object::cast_to<AnimationMixer>(root->get_node_or_null(NodePath(p_path.get_slice("::AnimationTracks/", 1))))) {
+				open_document(mixer, false);
+			}
+			return;
+		}
 	}
 }
 
@@ -2717,24 +2733,11 @@ void AnimationPlayerEditorPlugin::_save_document(const String &p_path) {
 }
 
 void AnimationPlayerEditorPlugin::_close_document(const String &p_path) {
-	if (anim_editor->is_visible()) {
+	if (anim_editor->is_visible() && anim_editor->get_editing_node() == ObjectDB::get_instance<AnimationMixer>(document_mixers[p_path]) && !docked) {
 		Node3DEditor::get_singleton()->show_document_workspace(nullptr);
+		anim_editor->hide();
 	}
-	anim_editor->hide();
 	document_mixers.erase(p_path);
-}
-
-void AnimationPlayerEditorPlugin::_scene_closed(const String &p_scene) {
-	Vector<String> paths;
-	for (const KeyValue<String, ObjectID> &entry : document_mixers) {
-		if (entry.key.begins_with(p_scene + "::")) {
-			paths.push_back(entry.key);
-		}
-	}
-	for (const String &path : paths) {
-		EditorSceneTabs::get_singleton()->remove_document(path);
-		_close_document(path);
-	}
 }
 
 void AnimationPlayerEditorPlugin::make_visible(bool p_visible) {

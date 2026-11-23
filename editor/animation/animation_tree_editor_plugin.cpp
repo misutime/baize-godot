@@ -732,8 +732,7 @@ void AnimationTreeEditorPlugin::open_node_document(AnimationTree *p_tree, bool p
 			continue;
 		}
 		const int history = scene_data.get_scene_history_id(scene);
-		const String scene_path = root->get_scene_file_path().is_empty() ? "unsaved://" + itos(root->get_instance_id()) : root->get_scene_file_path();
-		const String path = scene_path + "::AnimationTree/" + String(root->get_path_to(p_tree));
+		const String path = EditorSceneTabs::get_singleton()->get_node_document_path(root, p_tree, "AnimationTree");
 		if (!documents.has(path)) {
 			Document document;
 			document.source = graph;
@@ -748,7 +747,7 @@ void AnimationTreeEditorPlugin::open_node_document(AnimationTree *p_tree, bool p
 		if (tab_icon.is_null()) {
 			tab_icon = anim_tree_editor->get_theme_icon(SNAME("AnimationTree"), EditorStringName(EditorIcons));
 		}
-		EditorSceneTabs::get_singleton()->open_document(path, (root->get_scene_file_path().is_empty() ? String(root->get_name()) : root->get_scene_file_path().get_file().get_basename()) + " / " + String(p_tree->get_name()), tab_icon, callable_mp(this, &AnimationTreeEditorPlugin::_activate_document).bind(path), callable_mp(this, &AnimationTreeEditorPlugin::_save_document).bind(path), callable_mp(this, &AnimationTreeEditorPlugin::_close_document).bind(path), Callable(), Callable(), p_activate);
+		EditorSceneTabs::get_singleton()->open_document(path, (root->get_scene_file_path().is_empty() ? String(root->get_name()) : root->get_scene_file_path().get_file().get_basename()) + " / " + String(p_tree->get_name()), tab_icon, callable_mp(this, &AnimationTreeEditorPlugin::_activate_document).bind(path), callable_mp(this, &AnimationTreeEditorPlugin::_save_document).bind(path), callable_mp(this, &AnimationTreeEditorPlugin::_close_document).bind(path), Callable(), Callable(), p_activate, String(), root, p_tree);
 		_history_changed();
 		return;
 	}
@@ -982,20 +981,6 @@ void AnimationTreeEditorPlugin::_refresh_source(const String &p_path) {
 	_history_changed();
 }
 
-void AnimationTreeEditorPlugin::_scene_closed(const String &p_path) {
-	Vector<String> paths;
-	for (const KeyValue<String, Document> &entry : documents) {
-		Node *root = Object::cast_to<Node>(ObjectDB::get_instance(entry.value.scene_root));
-		if (root && root->get_scene_file_path() == p_path) {
-			paths.push_back(entry.key);
-		}
-	}
-	for (const String &path : paths) {
-		EditorSceneTabs::get_singleton()->remove_document(path);
-		_close_document(path);
-	}
-}
-
 void AnimationTreeEditorPlugin::_scene_node_removed(Node *p_node) {
 	for (const KeyValue<String, Document> &entry : documents) {
 		if (entry.value.scene_tree == p_node->get_instance_id()) {
@@ -1170,7 +1155,6 @@ void AnimationTreeEditorPlugin::save_external_data() {
 
 void AnimationTreeEditorPlugin::_notification(int p_what) {
 	if (p_what == NOTIFICATION_READY) {
-		connect("scene_closed", callable_mp(this, &AnimationTreeEditorPlugin::_scene_closed));
 		get_tree()->connect("node_removed", callable_mp(this, &AnimationTreeEditorPlugin::_scene_node_removed));
 	}
 	if (p_what == NOTIFICATION_EXIT_TREE) {

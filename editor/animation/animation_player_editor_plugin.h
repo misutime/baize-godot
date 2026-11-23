@@ -310,10 +310,10 @@ class AnimationPlayerEditorPlugin : public EditorPlugin {
 	void _set_docked(bool p_docked);
 	HashMap<String, ObjectID> document_mixers;
 	void _activate_document(const String &p_path);
+	void _restore_document(const String &p_path);
 	void _reopen_document(const String &p_path);
 	void _save_document(const String &p_path);
 	void _close_document(const String &p_path);
-	void _scene_closed(const String &p_scene);
 
 protected:
 	void _notification(int p_what);
@@ -336,7 +336,7 @@ public:
 	virtual void forward_3d_force_draw_over_viewport(Control *p_overlay) override { anim_editor->forward_force_draw_over_viewport(p_overlay); }
 
 	static AnimationPlayerEditorPlugin *get_singleton() { return singleton; }
-	void open_document(AnimationMixer *p_mixer);
+	void open_document(AnimationMixer *p_mixer, bool p_activate = true);
 
 	AnimationPlayerEditorPlugin();
 	~AnimationPlayerEditorPlugin();

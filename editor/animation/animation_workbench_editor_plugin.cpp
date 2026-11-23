@@ -914,7 +914,7 @@ void AnimationWorkbenchEditorPlugin::_register_document(const String &p_path, co
 	if (tab_icon.is_null()) {
 		tab_icon = workspace->get_theme_icon(icon, SNAME("EditorIcons"));
 	}
-	EditorSceneTabs::get_singleton()->open_document(p_path, label, tab_icon, callable_mp(this, &AnimationWorkbenchEditorPlugin::_activate_document).bind(p_path), callable_mp(this, &AnimationWorkbenchEditorPlugin::_save_document).bind(p_path), callable_mp(this, &AnimationWorkbenchEditorPlugin::_close_document).bind(p_path), callable_mp(this, &AnimationWorkbenchEditorPlugin::_navigate), callable_mp(this, &AnimationWorkbenchEditorPlugin::_save_as_requested), p_activate);
+	EditorSceneTabs::get_singleton()->open_document(p_path, label, tab_icon, callable_mp(this, &AnimationWorkbenchEditorPlugin::_activate_document).bind(p_path), callable_mp(this, &AnimationWorkbenchEditorPlugin::_save_document).bind(p_path), callable_mp(this, &AnimationWorkbenchEditorPlugin::_close_document).bind(p_path), callable_mp(this, &AnimationWorkbenchEditorPlugin::_navigate), callable_mp(this, &AnimationWorkbenchEditorPlugin::_save_as_requested), p_activate, String(), owner, ObjectDB::get_instance<Node>(p_document.player));
 }
 
 void AnimationWorkbenchEditorPlugin::open_resource(const Ref<Resource> &p_resource) {
@@ -1292,8 +1292,7 @@ void AnimationWorkbenchEditorPlugin::open_player(AnimationPlayer *p_player) {
 			Document document;
 			document.player = p_player->get_instance_id();
 			document.scene = root->get_instance_id();
-			String path = root->get_scene_file_path().is_empty() ? "unsaved://" + itos(root->get_instance_id()) : root->get_scene_file_path();
-			path += "::AnimationPlayer/" + String(root->get_path_to(p_player));
+			const String path = EditorSceneTabs::get_singleton()->get_node_document_path(root, p_player, "AnimationPlayer");
 			_register_document(path, document, true);
 			return;
 		}
@@ -1330,12 +1329,32 @@ void AnimationWorkbenchEditorPlugin::_restore_document(const String &p_path) {
 	}
 }
 
-Ref<SkeletonDefinition> AnimationWorkbenchEditorPlugin::_model_skeleton(const Ref<PackedScene> &p_scene) {
-	Node *instance = p_scene->instantiate();
-	AnimationPlayer *player = Object::cast_to<AnimationPlayer>(instance->get_node_or_null(NodePath("AnimationPlayer")));
-	Ref<SkeletonDefinition> definition = player ? player->get_skeleton_definition() : Ref<SkeletonDefinition>();
-	memdelete(instance);
-	return definition;
+bool AnimationWorkbenchEditorPlugin::_load_preview_model(const Ref<PackedScene> &p_scene, bool p_save_choice) {
+	Node *instance = p_scene.is_valid() ? p_scene->instantiate() : nullptr;
+	Node3D *visual = Object::cast_to<Node3D>(instance);
+	AnimationPlayer *player = visual ? Object::cast_to<AnimationPlayer>(visual->get_node_or_null(NodePath("AnimationPlayer"))) : nullptr;
+	if (!player || player->get_skeleton_definition() != skeleton) {
+		if (p_save_choice) {
+			status->set_text(TTR("The preview model must use the current skeleton."));
+		}
+		if (instance) {
+			memdelete(instance);
+		}
+		return false;
+	}
+	if (p_save_choice) {
+		const String previous = skeleton->get_preview_mesh();
+		skeleton->set_preview_mesh(p_scene->get_path());
+		if (ResourceSaver::save(skeleton) != OK) {
+			skeleton->set_preview_mesh(previous);
+			memdelete(instance);
+			status->set_text(TTR("Could not save the preview model selection."));
+			return false;
+		}
+	}
+	_clear_model();
+	_build_preview(visual, player);
+	return true;
 }
 
 void AnimationWorkbenchEditorPlugin::_activate_document(const String &p_path) {
@@ -1362,7 +1381,9 @@ void AnimationWorkbenchEditorPlugin::_activate_document(const String &p_path) {
 		Node3D *visual = Object::cast_to<Node3D>(player->get_node_or_null(player->get_root_node()));
 		if (visual) {
 			Node3D *copy = Object::cast_to<Node3D>(visual->duplicate(0));
-			_build_preview(copy, player);
+			if (copy) {
+				_build_preview(copy, player);
+			}
 		}
 		Node *root = Object::cast_to<Node>(ObjectDB::get_instance(document.scene));
 		title->set_text(String(root->get_name()) + " / " + String(root->get_path_to(player)));
@@ -1381,15 +1402,7 @@ void AnimationWorkbenchEditorPlugin::_activate_document(const String &p_path) {
 		}
 		if (!preview_path.is_empty()) {
 			Ref<PackedScene> mesh = ResourceLoader::load(preview_path);
-			if (mesh.is_valid()) {
-				Node3D *copy = Object::cast_to<Node3D>(mesh->instantiate());
-				AnimationPlayer *catalog = Object::cast_to<AnimationPlayer>(copy->get_node_or_null(NodePath("AnimationPlayer")));
-				if (catalog && catalog->get_skeleton_definition() == skeleton) {
-					_build_preview(copy, catalog);
-				} else {
-					memdelete(copy);
-				}
-			}
+			_load_preview_model(mesh, false);
 		}
 		_update_model_picker();
 		AnimationPlayer *catalog_player = _get_catalog_player();
@@ -1510,7 +1523,8 @@ Vector<String> AnimationWorkbenchEditorPlugin::_matching_models(const Ref<Skelet
 		List<String> dependencies;
 		ResourceLoader::get_dependencies(path, &dependencies);
 		for (const String &dependency : dependencies) {
-			if (dependency == skeleton_path || dependency == skeleton_uid || dependency.contains(skeleton_path) || dependency.contains(skeleton_uid)) {
+			const String id = dependency.get_slice("::", 0);
+			if (id == skeleton_path || id == skeleton_uid || dependency.get_slice("::", 2) == skeleton_path) {
 				models.push_back(path);
 				break;
 			}
@@ -1556,11 +1570,10 @@ void AnimationWorkbenchEditorPlugin::_model_selected(int p_id) {
 	}
 	const String path = menu->get_item_metadata(index);
 	Ref<PackedScene> packed = ResourceLoader::load(path);
-	if (packed.is_null() || _model_skeleton(packed) != skeleton) {
-		status->set_text(TTR("The preview model must use the current skeleton."));
-		return;
+	if (_load_preview_model(packed, true)) {
+		_update_model_picker();
+		_refresh();
 	}
-	_apply_model(packed);
 }
 
 void AnimationWorkbenchEditorPlugin::_update_model_picker() {
@@ -1579,16 +1592,6 @@ void AnimationWorkbenchEditorPlugin::_show_preview_model() {
 	if (!path.is_empty() && FileAccess::exists(path)) {
 		workbench_locate_path(path);
 	}
-}
-
-void AnimationWorkbenchEditorPlugin::_apply_model(const Ref<PackedScene> &p_model) {
-	_clear_model();
-	Node3D *copy = Object::cast_to<Node3D>(p_model->instantiate());
-	_build_preview(copy, Object::cast_to<AnimationPlayer>(copy->get_node_or_null(NodePath("AnimationPlayer"))));
-	skeleton->set_preview_mesh(p_model->get_path());
-	ResourceSaver::save(skeleton);
-	_update_model_picker();
-	_refresh();
 }
 
 void AnimationWorkbenchEditorPlugin::_clear_model() {
@@ -1635,17 +1638,16 @@ void AnimationWorkbenchEditorPlugin::_close_document(const String &p_path) {
 	documents.erase(p_path);
 }
 
-void AnimationWorkbenchEditorPlugin::_scene_closed(const String &p_path) {
-	Vector<String> paths;
-	for (const KeyValue<String, Document> &entry : documents) {
-		Node *root = Object::cast_to<Node>(ObjectDB::get_instance(entry.value.scene));
-		if (root && root->get_scene_file_path() == p_path) {
-			paths.push_back(entry.key);
+void AnimationWorkbenchEditorPlugin::_prune_scene_drafts() {
+	Vector<ObjectID> removed;
+	for (const KeyValue<ObjectID, Draft> &entry : drafts) {
+		if (entry.value.scene.is_valid() && !ObjectDB::get_instance(entry.value.scene) && entry.value.source->is_built_in()) {
+			removed.push_back(entry.key);
 		}
 	}
-	for (const String &path : paths) {
-		EditorSceneTabs::get_singleton()->remove_document(path);
-		_close_document(path);
+	for (ObjectID id : removed) {
+		drafts[id].source->disconnect_changed(callable_mp(this, &AnimationWorkbenchEditorPlugin::_source_changed).bind(id));
+		drafts.erase(id);
 	}
 }
 
@@ -2202,11 +2204,11 @@ void AnimationWorkbenchEditorPlugin::_list_clicked(const Vector2 &p_position, Mo
 	}
 	list_target = String();
 	TreeItem *item = list->get_selected();
-	const Variant metadata = item ? item->get_metadata(0) : Variant();
-	if (metadata.get_type() == Variant::STRING_NAME) {
-		list_target = "animation:" + String(metadata);
-	} else if (metadata.get_type() == Variant::STRING) {
-		list_target = metadata;
+	const Variant item_metadata = item ? item->get_metadata(0) : Variant();
+	if (item_metadata.get_type() == Variant::STRING_NAME) {
+		list_target = "animation:" + String(item_metadata);
+	} else if (item_metadata.get_type() == Variant::STRING) {
+		list_target = item_metadata;
 	}
 	_popup_list_menu(p_position);
 }
@@ -2337,17 +2339,17 @@ void AnimationWorkbenchEditorPlugin::_begin_inline_rename() {
 	if (!item) {
 		return;
 	}
-	const Variant metadata = item->get_metadata(0);
+	const Variant item_metadata = item->get_metadata(0);
 	String text;
-	if (metadata.get_type() == Variant::STRING_NAME) {
+	if (item_metadata.get_type() == Variant::STRING_NAME) {
 		StringName library_name;
 		StringName animation_name;
-		split_animation_name(metadata, library_name, animation_name);
-		rename_target = "animation:" + String(metadata);
+		split_animation_name(item_metadata, library_name, animation_name);
+		rename_target = "animation:" + String(item_metadata);
 		text = animation_name;
-	} else if (metadata.get_type() == Variant::STRING && String(metadata).begins_with("library:") && String(metadata) != "library:") {
-		rename_target = metadata;
-		text = String(metadata).substr(8);
+	} else if (item_metadata.get_type() == Variant::STRING && String(item_metadata).begins_with("library:") && String(item_metadata) != "library:") {
+		rename_target = item_metadata;
+		text = String(item_metadata).substr(8);
 	} else {
 		return;
 	}
@@ -2429,8 +2431,8 @@ bool AnimationWorkbenchEditorPlugin::_drop_library(const Point2 &p_point, const 
 	if (p_data.get_type() != Variant::DICTIONARY || skeleton.is_null() || skeleton->has_baked_animation_libraries()) {
 		return false;
 	}
-	const Dictionary data = p_data;
-	if (String(data.get("type", String())) != "skeleton_animation") {
+	const Dictionary drag_data = p_data;
+	if (String(drag_data.get("type", String())) != "skeleton_animation") {
 		return false;
 	}
 	TreeItem *item = list->get_item_at_position(p_point);
@@ -2439,14 +2441,14 @@ bool AnimationWorkbenchEditorPlugin::_drop_library(const Point2 &p_point, const 
 	}
 	StringName source_library;
 	StringName animation_name;
-	split_animation_name(data["animation"], source_library, animation_name);
-	const Variant metadata = item->get_metadata(0);
-	if (metadata.get_type() == Variant::STRING_NAME) {
+	split_animation_name(drag_data["animation"], source_library, animation_name);
+	const Variant item_metadata = item->get_metadata(0);
+	if (item_metadata.get_type() == Variant::STRING_NAME) {
 		// Dropping on a clip targets the library that clip is in.
 		StringName target_animation;
-		split_animation_name(metadata, r_library, target_animation);
-	} else if (metadata.get_type() == Variant::STRING && String(metadata).begins_with("library:")) {
-		r_library = String(metadata).substr(8);
+		split_animation_name(item_metadata, r_library, target_animation);
+	} else if (item_metadata.get_type() == Variant::STRING && String(item_metadata).begins_with("library:")) {
+		r_library = String(item_metadata).substr(8);
 	} else {
 		return false;
 	}
@@ -2458,13 +2460,13 @@ Variant AnimationWorkbenchEditorPlugin::_list_get_drag_data(const Point2 &p_poin
 	if (!item || item->get_metadata(0).get_type() != Variant::STRING_NAME || skeleton.is_null() || skeleton->has_baked_animation_libraries()) {
 		return Variant();
 	}
-	Dictionary data;
-	data["type"] = "skeleton_animation";
-	data["animation"] = item->get_metadata(0);
+	Dictionary drag_data;
+	drag_data["type"] = "skeleton_animation";
+	drag_data["animation"] = item->get_metadata(0);
 	Label *preview = memnew(Label(String(item->get_metadata(0))));
 	preview->set_auto_translate_mode(Node::AUTO_TRANSLATE_MODE_DISABLED);
 	list->set_drag_preview(preview);
-	return data;
+	return drag_data;
 }
 
 bool AnimationWorkbenchEditorPlugin::_list_can_drop_data(const Point2 &p_point, const Variant &p_data, Control *p_from) const {
@@ -2477,8 +2479,8 @@ void AnimationWorkbenchEditorPlugin::_list_drop_data(const Point2 &p_point, cons
 	if (!_drop_library(p_point, p_data, library)) {
 		return;
 	}
-	const Dictionary data = p_data;
-	if (move_animation(data["animation"], library) != OK) {
+	const Dictionary drag_data = p_data;
+	if (move_animation(drag_data["animation"], library) != OK) {
 		status->set_text(last_error);
 	} else {
 		status->set_text(TTR("Moved. Scripts and animation graphs that use the old name need updating."));
@@ -2591,6 +2593,10 @@ void AnimationWorkbenchEditorPlugin::_select(const StringName &p_name, bool p_pl
 		drafts.insert(current_clip, draft);
 		source->connect_changed(callable_mp(this, &AnimationWorkbenchEditorPlugin::_source_changed).bind(current_clip));
 	}
+	StringName library_name;
+	StringName animation_name;
+	split_animation_name(p_name, library_name, animation_name);
+	drafts[current_clip].library = catalog_player->get_animation_library(library_name);
 	drafts[current_clip].scene = documents[current_document].scene;
 	documents[current_document].animation = p_name;
 	_render_draft();
@@ -3010,19 +3016,27 @@ Error AnimationWorkbenchEditorPlugin::_save_draft(Draft &p_draft) {
 			return ERR_INVALID_DATA;
 		}
 	}
+	if (EditorNode::get_singleton()->is_resource_read_only(p_draft.source, true)) {
+		last_error = TTR("The animation belongs to an imported resource and cannot be overwritten.");
+		status->set_text(last_error);
+		return ERR_FILE_NO_PERMISSION;
+	}
 	Ref<Animation> before = p_draft.source->duplicate(true);
 	p_draft.writing = true;
 	p_draft.source->copy_from(p_draft.current());
 	Error error;
 	if (!p_draft.source->is_built_in()) {
 		error = ResourceSaver::save(p_draft.source);
+	} else if (p_draft.library.is_valid() && !p_draft.library->is_built_in()) {
+		error = ResourceSaver::save(p_draft.library);
 	} else {
 		// A clip stored inside a scene is written by that scene's own save.
 		Node *root = Object::cast_to<Node>(ObjectDB::get_instance(p_draft.scene));
 		error = ERR_DOES_NOT_EXIST;
 		EditorData &scene_data = EditorNode::get_editor_data();
+		const String owner = p_draft.source->get_path().get_slice("::", 0);
 		for (int scene = 0; root && scene < scene_data.get_edited_scene_count(); scene++) {
-			if (scene_data.get_edited_scene_root(scene) == root) {
+			if (scene_data.get_edited_scene_root(scene) == root && (owner.is_empty() || owner == root->get_scene_file_path())) {
 				EditorUndoRedoManager::get_singleton()->set_history_as_unsaved(scene_data.get_scene_history_id(scene));
 				error = OK;
 			}
@@ -3141,6 +3155,9 @@ void AnimationWorkbenchEditorPlugin::_source_changed(ObjectID p_clip) {
 }
 
 void AnimationWorkbenchEditorPlugin::_refresh_source(ObjectID p_clip) {
+	if (!drafts.has(p_clip)) {
+		return; // The clip was deleted before this deferred refresh.
+	}
 	Draft &draft = drafts[p_clip];
 	draft.refresh_queued = false;
 	if (draft.dirty()) {
@@ -3151,6 +3168,32 @@ void AnimationWorkbenchEditorPlugin::_refresh_source(ObjectID p_clip) {
 	draft.cursor = draft.saved = 0;
 	if (current_clip == p_clip && model) {
 		_render_draft();
+	}
+}
+
+Error AnimationWorkbenchEditorPlugin::save_clip_drafts(Node *p_scene) {
+	bool changed = false;
+	for (KeyValue<ObjectID, Draft> &entry : drafts) {
+		Draft &draft = entry.value;
+		if (!draft.dirty() || (p_scene && draft.scene != p_scene->get_instance_id())) {
+			continue;
+		}
+		const Error error = _save_draft(draft);
+		if (error != OK) {
+			return error;
+		}
+		changed = true;
+	}
+	if (changed) {
+		_update_document_status();
+		_update_controls();
+	}
+	return OK;
+}
+
+void AnimationWorkbenchEditorPlugin::save_external_data() {
+	if (!EditorNode::get_singleton()->is_saving_scene() && save_clip_drafts(nullptr) != OK) {
+		EditorNode::get_singleton()->show_warning(last_error);
 	}
 }
 
@@ -3314,7 +3357,8 @@ void AnimationWorkbenchEditorPlugin::_notification(int p_what) {
 		Editor3DNavigation::configure_controller(preview_navigation);
 		_update_model_picker_icon();
 		set_name("AnimationWorkbench");
-		connect("scene_closed", callable_mp(this, &AnimationWorkbenchEditorPlugin::_scene_closed));
+
+		connect("scene_closed", callable_mp(this, &AnimationWorkbenchEditorPlugin::_prune_scene_drafts).unbind(1), CONNECT_DEFERRED);
 		get_tree()->connect("node_removed", callable_mp(this, &AnimationWorkbenchEditorPlugin::_node_removed));
 		loop->set_button_icon(workspace->get_theme_icon(SNAME("Loop"), SNAME("EditorIcons")));
 		reset->set_button_icon(workspace->get_theme_icon(SNAME("Reload"), SNAME("EditorIcons")));

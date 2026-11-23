@@ -2330,7 +2330,7 @@ void EditorNode::_find_node_types(Node *p_node, int &count_2d, int &count_3d) {
 	}
 }
 
-void EditorNode::_save_scene_with_preview(String p_file, int p_idx) {
+Error EditorNode::_save_scene_with_preview(String p_file, int p_idx) {
 	save_scene_progress = memnew(EditorProgress("save", TTR("Saving Scene"), 4));
 
 	if (editor_data.get_edited_scene_root() != nullptr) {
@@ -2406,13 +2406,14 @@ void EditorNode::_save_scene_with_preview(String p_file, int p_idx) {
 	}
 
 	save_scene_progress->step(TTR("Saving Scene"), 4);
-	_save_scene(p_file, p_idx);
+	const Error error = _save_scene(p_file, p_idx);
 
 	if (!singleton->cmdline_mode) {
 		EditorResourcePreview::get_singleton()->check_for_invalidation(p_file);
 	}
 
 	_close_save_scene_progress();
+	return error;
 }
 
 void EditorNode::_close_save_scene_progress() {
@@ -2556,6 +2557,14 @@ Error EditorNode::_save_scene(String p_file, int idx, bool p_save_plugin_data) {
 		return ERR_CANT_CREATE;
 	}
 
+	// Built-in clip drafts must reach their owning resources before PackedScene::pack().
+	if (AnimationWorkbenchEditorPlugin *workbench = AnimationWorkbenchEditorPlugin::get_singleton()) {
+		const Error error = workbench->save_clip_drafts(scene);
+		if (error != OK) {
+			show_warning(workbench->get_last_error());
+			return error;
+		}
+	}
 	scene->propagate_notification(NOTIFICATION_EDITOR_PRE_SAVE);
 
 	editor_data.apply_changes_in_editors();
@@ -2812,7 +2821,9 @@ void EditorNode::_dialog_action(String p_file) {
 				}
 
 				save_default_environment();
-				_save_scene_with_preview(p_file, scene_idx);
+				if (_save_scene_with_preview(p_file, scene_idx) != OK) {
+					return;
+				}
 				_add_to_recent_scenes(p_file);
 				save_editor_layout_delayed();
 
@@ -3630,10 +3641,8 @@ void EditorNode::_menu_option_confirm(int p_option, bool p_confirmed) {
 
 			if (scene && !scene->get_scene_file_path().is_empty()) {
 				if (DirAccess::exists(scene->get_scene_file_path().get_base_dir())) {
-					if (scene_idx != editor_data.get_edited_scene()) {
-						_save_scene_with_preview(scene->get_scene_file_path(), scene_idx);
-					} else {
-						_save_scene_with_preview(scene->get_scene_file_path());
+					if (_save_scene_with_preview(scene->get_scene_file_path(), scene_idx) != OK) {
+						return;
 					}
 
 					if (scene_idx != -1) {

@@ -118,6 +118,7 @@ class AnimationWorkbenchEditorPlugin : public EditorPlugin {
 	};
 	struct Draft {
 		Ref<Animation> source;
+		Ref<AnimationLibrary> library;
 		Vector<Ref<Animation>> states;
 		int cursor = 0;
 		int saved = 0;
@@ -257,9 +258,9 @@ class AnimationWorkbenchEditorPlugin : public EditorPlugin {
 	void _restore_document(const String &p_path);
 	void _document_selected(const String &p_path);
 	void _leave_document();
-	void _scene_closed(const String &p_path);
 	void _node_removed(Node *p_node);
 	void _prune_documents();
+	void _prune_scene_drafts();
 	void _clear_model();
 	void _build_preview(Node3D *p_model, AnimationPlayer *p_catalog);
 	Vector<String> _matching_models(const Ref<SkeletonDefinition> &p_skeleton) const;
@@ -293,7 +294,6 @@ class AnimationWorkbenchEditorPlugin : public EditorPlugin {
 	void _speed_selected(int p_index);
 	void _delete_selected();
 	void _navigation_cancel();
-	void _apply_model(const Ref<PackedScene> &p_model);
 	void _open_import(const String &p_source, const String &p_destination);
 	void _open_update(const String &p_path);
 	void _set_selection(double p_first, double p_last);
@@ -349,7 +349,7 @@ class AnimationWorkbenchEditorPlugin : public EditorPlugin {
 	void _cancel_import();
 	void _browse_source();
 	void _browse_destination();
-	static Ref<SkeletonDefinition> _model_skeleton(const Ref<PackedScene> &p_scene);
+	bool _load_preview_model(const Ref<PackedScene> &p_scene, bool p_save_choice);
 
 protected:
 	static void _bind_methods();
@@ -361,6 +361,8 @@ public:
 	bool handles(Object *p_object) const override;
 	void edit(Object *p_object) override;
 	void make_visible(bool p_visible) override {}
+	Error save_clip_drafts(Node *p_scene);
+	void save_external_data() override;
 	String get_unsaved_status(const String &p_scene = "") const override;
 	void open_player(AnimationPlayer *p_player);
 	void open_resource(const Ref<Resource> &p_resource);

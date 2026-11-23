@@ -726,7 +726,7 @@ private:
 	void _mark_unsaved_scenes();
 
 	void _find_node_types(Node *p_node, int &count_2d, int &count_3d);
-	void _save_scene_with_preview(String p_file, int p_idx = -1);
+	Error _save_scene_with_preview(String p_file, int p_idx = -1);
 	void _close_save_scene_progress();
 
 	bool _find_scene_in_use(Node *p_node, const String &p_path) const;
@@ -1076,6 +1076,7 @@ public:
 
 	Error save_scene_resources(const String &p_file, bool p_save_plugin_data = true, int p_scene_idx = -1) { return _save_scene(p_file, p_scene_idx, p_save_plugin_data); }
 
+	bool is_saving_scene() const { return !saving_scene.is_empty(); }
 	bool close_scene();
 
 	bool is_scene_in_use(const String &p_path);

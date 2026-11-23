@@ -203,7 +203,6 @@ class AnimationTreeEditorPlugin : public EditorPlugin {
 	void _register_resources(const Variant &p_value, int p_history, HashSet<ObjectID> &r_seen, bool p_root = false);
 	void _skeleton_selected(const Ref<Resource> &p_resource);
 	void _configure_skeleton(Document &p_document, const Ref<SkeletonDefinition> &p_skeleton);
-	void _scene_closed(const String &p_path);
 	void _scene_node_removed(Node *p_node);
 	void _prune_scene_documents();
 
