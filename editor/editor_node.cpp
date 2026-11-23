@@ -2609,8 +2609,10 @@ Error EditorNode::_save_scene(String p_file, int idx, bool p_save_plugin_data) {
 	err = ResourceSaver::save(sdata, p_file, flg);
 
 	// This needs to be emitted before saving external resources.
-	emit_signal(SNAME("scene_saved"), p_file);
-	editor_data.notify_scene_saved(p_file);
+	if (err == OK) {
+		emit_signal(SNAME("scene_saved"), p_file);
+		editor_data.notify_scene_saved(p_file);
+	}
 
 	_save_external_resources();
 	saving_scene = p_file; // Some editors may save scenes of built-in resources as external data, so avoid saving this scene again.

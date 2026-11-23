@@ -21854,6 +21854,12 @@ msgstr "预览模型必须使用当前骨骼。"
 msgid "Clip editing requires uncompressed 3D pose or blend shape tracks."
 msgstr "剪辑支持未压缩的骨骼变换和 Blend Shape 轨道。"
 
+msgid "Could not save the preview model selection."
+msgstr "无法保存所选的预览模型。"
+
+msgid "The animation belongs to an imported resource and cannot be overwritten."
+msgstr "此动画属于导入的资源，无法直接覆盖。"
+
 msgid "Animation save failed: %s"
 msgstr "动画保存失败 %s"
 

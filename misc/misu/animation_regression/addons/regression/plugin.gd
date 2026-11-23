@@ -875,6 +875,22 @@ func run() -> void:
 	var saved_library := ResourceLoader.load(library_path, "AnimationLibrary", ResourceLoader.CACHE_MODE_IGNORE_DEEP) as AnimationLibrary
 	check(is_equal_approx(saved_library.get_animation(&"Close").length, library_length), "cold-loaded external library contains the edit")
 
+	if OS.get_name() == "Windows" and EditorInterface.get_editor_settings().get_setting("filesystem/on_save/safe_save_on_backup_then_rename"):
+		begin("safe-save reports a locked destination and retries without losing edits")
+		for filename: String in ["clip.tres", "clip.res", "compressed.res"]:
+			var test_path := "res://" + filename
+			var test_clip := Animation.new()
+			test_clip.length = 1.0
+			var flags := ResourceSaver.FLAG_COMPRESS if filename == "compressed.res" else 0
+			check(ResourceSaver.save(test_clip, test_path, flags) == OK, "original saved " + filename)
+			var locked := FileAccess.open(test_path, FileAccess.READ)
+			test_clip.length = 2.0
+			check(ResourceSaver.save(test_clip, test_path, flags) != OK, "replacement failure is reported for " + filename)
+			locked.close()
+			check(is_equal_approx((cold(test_path) as Animation).length, 1.0), "previous file is intact for " + filename)
+			check(ResourceSaver.save(test_clip, test_path, flags) == OK, "retry succeeds for " + filename)
+			check(is_equal_approx((cold(test_path) as Animation).length, 2.0), "retry persisted the edit for " + filename)
+
 	begin("a 2D scene keeps the native animation dock and its own main screen")
 	var canvas_root := Node2D.new()
 	canvas_root.name = "Menu"
