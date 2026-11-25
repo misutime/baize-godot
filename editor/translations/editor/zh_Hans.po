@@ -21798,6 +21798,100 @@ msgstr "删除选区"
 msgid "Delete the selected range including both endpoints."
 msgstr "删除整个选区，包含起点和终点。"
 
+msgid "Markers (right-click to add)"
+msgstr "标记轨 · 右键添加"
+
+msgid "Right-click to add a marker here."
+msgstr "右键在此处添加标记。"
+
+msgid ""
+"%s (%s s)\n"
+"Drag to move. Right-click to manage."
+msgstr ""
+"%s（%s 秒）\n"
+"拖动可移动标记，右键可管理标记。"
+
+msgid "Add Marker"
+msgstr "添加标记"
+
+msgid "Hit"
+msgstr "命中"
+
+msgid "Combo Available"
+msgstr "可连段"
+
+msgid "Move / Dodge Cancel Available"
+msgstr "可移动／闪避取消"
+
+msgid "Move %s Here"
+msgstr "将「%s」移到此处"
+
+msgid "Go to Marker"
+msgstr "定位到标记"
+
+msgid "Remove Marker"
+msgstr "删除标记"
+
+msgid "A marker already exists here: %s"
+msgstr "此处已有标记「%s」。"
+
+msgid "Marker Manager"
+msgstr "标记管理"
+
+msgid "Script ID"
+msgstr "脚本标识"
+
+msgid "New Marker Preset"
+msgstr "新建标记"
+
+msgid "Remove this marker from the preset list."
+msgstr "从预设列表移除此标记。"
+
+msgid "Enter a name and a script ID for every marker."
+msgstr "请为每个标记填写名称和脚本标识。"
+
+msgid "This script ID is already in use: %s"
+msgstr "脚本标识「%s」已被使用。"
+
+msgid "Could not save marker presets: %s"
+msgstr "无法保存标记预设（%s）。"
+
+msgid "Single Point"
+msgstr "单点"
+
+msgid "Marker Window"
+msgstr "区间"
+
+msgid "%s (Window)"
+msgstr "%s（区间）"
+
+msgid "Unnamed (%s)"
+msgstr "未命名（%s）"
+
+msgid "%s (%s - %s s)"
+msgstr "%s（%s～%s 秒）"
+
+msgid "Go to Window Start"
+msgstr "定位到区间起点"
+
+msgid "Go to Window End"
+msgstr "定位到区间终点"
+
+msgid "Remove Window"
+msgstr "删除区间"
+
+msgid "Click the window end on the marker lane. Press Esc or right-click to cancel."
+msgstr "在标记轨上点击区间结束位置。按 Esc 或右键取消。"
+
+msgid "The window end must be after its start and within the clip."
+msgstr "区间终点须晚于起点，且位于片段内。"
+
+msgid "A marker already uses one of the window's endpoint IDs."
+msgstr "区间的起点或终点 ID 已被其他标记占用。"
+
+msgid "The cut would put a marker window endpoint on another marker."
+msgstr "这次剪辑会让区间端点与其他标记重合。"
+
 msgid "%d frame (%s s)"
 msgid_plural "%d frames (%s s)"
 msgstr[0] "%d 帧 · %s 秒"

@@ -42,8 +42,10 @@ class AcceptDialog;
 class Button;
 class Camera3D;
 class CheckBox;
+class ColorPickerButton;
 class ConfirmationDialog;
 class EditorFileDialog;
+class GridContainer;
 class Label;
 class LineEdit;
 class MenuButton;
@@ -60,6 +62,18 @@ class VBoxContainer;
 
 class AnimationClipTimeline : public Range {
 	GDCLASS(AnimationClipTimeline, Range);
+	struct Marker {
+		StringName name;
+		double time = 0.0;
+		Color color;
+		StringName window;
+	};
+	struct MarkerWindow {
+		StringName id;
+		double start = 0.0;
+		double end = 0.0;
+		Color color;
+	};
 	double duration = 0.0;
 	double rate = 0.0;
 	double view_start = 0.0;
@@ -68,15 +82,29 @@ class AnimationClipTimeline : public Range {
 	double selection_end = 0.0;
 	bool selection_active = false;
 	Vector<double> marks;
+	Vector<Marker> clip_markers;
+	Vector<MarkerWindow> clip_marker_windows;
+	HashMap<StringName, String> marker_labels;
+	StringName pending_marker_window;
+	double pending_window_start = 0.0;
+	double pending_window_end = 0.0;
 	bool frames = false;
 	enum Drag { NONE,
 		HEAD,
 		SELECTION,
-		PAN };
+		PAN,
+		MARKER };
 	Drag drag = NONE;
+	Marker dragged_marker;
+	bool marker_dragged = false;
 	double anchor = 0.0;
 	double pan_start = 0.0;
 	Rect2 _get_selection_lane() const;
+	Rect2 _get_marker_lane() const;
+	const Marker *_marker_at(double p_x) const;
+	const MarkerWindow *_marker_window_at(double p_x) const;
+	void _draw_marker_lane(const Ref<Font> &p_font, int p_font_size);
+	void _draw_marker_window(double p_start, double p_end, const Color &p_color);
 	double _time_at(double p_x) const;
 	double _x_at(double p_time) const;
 	double _selection_frame_at(double p_time) const;
@@ -88,9 +116,15 @@ protected:
 	void _notification(int p_what);
 	void gui_input(const Ref<InputEvent> &p_event) override;
 	CursorShape get_cursor_shape(const Point2 &p_pos) const override;
+	String get_tooltip(const Point2 &p_pos) const override;
 
 public:
 	void set_clip(const Ref<Animation> &p_clip, double p_rate);
+	void set_markers(const Ref<Animation> &p_clip);
+	void set_marker_labels(const HashMap<StringName, String> &p_labels);
+	String get_marker_label(const StringName &p_marker) const;
+	void begin_marker_window(const StringName &p_id, double p_start);
+	void cancel_marker_window();
 	void set_selection(double p_first, double p_last);
 	Vector2 get_selection() const { return Vector2(selection_start, selection_end); }
 	bool has_selection_endpoints() const { return selection_active; }
@@ -117,22 +151,39 @@ class AnimationWorkbenchEditorPlugin : public EditorPlugin {
 		StringName animation;
 	};
 	struct Draft {
+		struct State {
+			Ref<Animation> clip;
+			bool marker_only = false;
+		};
 		Ref<Animation> source;
 		Ref<AnimationLibrary> library;
-		Vector<Ref<Animation>> states;
+		Vector<State> states;
 		int cursor = 0;
 		int saved = 0;
 		ObjectID scene;
 		bool writing = false;
 		bool refresh_queued = false;
 		bool dirty() const { return cursor != saved; }
-		Ref<Animation> current() const { return states[cursor]; }
+		Ref<Animation> current() const { return states[cursor].clip; }
 	};
 	struct Pose {
 		Node3D *node = nullptr;
 		Transform3D transform;
 		Vector<Transform3D> bones;
 		Vector<float> shapes;
+	};
+	struct MarkerPreset {
+		StringName id;
+		String label;
+		Color color;
+		bool window = false;
+	};
+	struct MarkerPresetRow {
+		LineEdit *label = nullptr;
+		LineEdit *id = nullptr;
+		OptionButton *type = nullptr;
+		ColorPickerButton *color = nullptr;
+		Button *remove = nullptr;
 	};
 	HashMap<String, Document> documents;
 	HashMap<ObjectID, Draft> drafts;
@@ -171,6 +222,16 @@ class AnimationWorkbenchEditorPlugin : public EditorPlugin {
 	Label *frames_readout = nullptr;
 	Label *status = nullptr;
 	AnimationClipTimeline *timeline = nullptr;
+	PopupMenu *marker_menu = nullptr;
+	ObjectID marker_menu_clip;
+	StringName marker_menu_target;
+	bool marker_menu_window = false;
+	double marker_menu_time = 0.0;
+	Vector<MarkerPreset> marker_presets;
+	Vector<MarkerPresetRow> marker_preset_rows;
+	ConfirmationDialog *marker_manager = nullptr;
+	GridContainer *marker_manager_grid = nullptr;
+	Label *marker_manager_error = nullptr;
 	Button *play = nullptr;
 	Button *loop = nullptr;
 	CheckBox *clip_loop_options[Animation::LOOP_PINGPONG + 1] = {};
@@ -281,6 +342,21 @@ class AnimationWorkbenchEditorPlugin : public EditorPlugin {
 	void _list_selected();
 	void _select(const StringName &p_name, bool p_play);
 	void _render_draft();
+	void _update_draft_controls();
+	void _commit_clip_edit(const Ref<Animation> &p_clip, bool p_marker_only = false);
+	void _refresh_marker_edit();
+	void _show_marker_menu(const Vector2 &p_position, double p_time, const StringName &p_marker, bool p_window);
+	void _marker_menu_pressed(int p_id);
+	void _place_marker(const StringName &p_marker, double p_time);
+	void _create_marker_window(const StringName &p_id, double p_start, double p_end);
+	void _load_marker_presets();
+	void _update_marker_labels();
+	void _build_marker_manager();
+	void _show_marker_manager();
+	void _add_marker_preset();
+	void _add_marker_preset_row(const MarkerPreset &p_preset);
+	void _remove_marker_preset_row(LineEdit *p_label);
+	void _save_marker_presets();
 	void _refresh();
 	void _catalog_changed();
 	AnimationPlayer *_get_catalog_player() const;

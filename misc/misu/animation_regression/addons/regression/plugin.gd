@@ -535,6 +535,181 @@ func run() -> void:
 	check(not workbench.get_state()["clip_modified"], "clean after save")
 	check(is_equal_approx((cold(clip_path) as Animation).length, 1.25), "file holds 1.25")
 
+	begin("the marker lane edits three named markers in the clip draft")
+	var marker_timeline := workbench.get_tree().root.find_child("AnimationClipTimeline", true, false) as Range
+	var marker_popup := marker_timeline.get_node("ClipMarkerMenu") as PopupMenu
+	workbench.set_selection(0.0, 0.5)
+	for index in 3:
+		await click_marker_lane(marker_timeline, index * 0.5)
+		check(marker_popup.visible and marker_popup.item_count == 4, "blank lane shows three presets")
+		if marker_popup.visible and marker_popup.item_count == 4:
+			marker_popup.id_pressed.emit(marker_popup.get_item_id(index + 1))
+			marker_popup.hide()
+		await settle(2)
+	var marker_clip := workbench.get_current_animation()
+	check(marker_clip.get_marker_names() == PackedStringArray(["hit", "chain_open", "cancel_from"]), "preset IDs are saved as native animation markers")
+	check(is_equal_approx(marker_clip.get_marker_time(&"chain_open"), 0.5), "marker snaps to the selected frame")
+	check(workbench.get_state()["selection_end"] == 0.5, "marker edits preserve the trim selection")
+
+	await click_marker_lane(marker_timeline, 0.5, MOUSE_BUTTON_LEFT)
+	check(is_equal_approx(workbench.get_state()["time"], 0.5), "clicking a marker seeks the preview")
+	await drag_marker(marker_timeline, 0.5, 1.0)
+	check(workbench.get_current_animation() == marker_clip, "moving onto an occupied time leaves both markers in place")
+	await drag_marker(marker_timeline, 0.5, 1.25)
+	check(is_equal_approx(workbench.get_current_animation().get_marker_time(&"chain_open"), 1.25), "drag changes the time")
+	workbench.undo_edit()
+	check(is_equal_approx(workbench.get_current_animation().get_marker_time(&"chain_open"), 0.5), "undo restores the original time")
+	workbench.redo_edit()
+	check(is_equal_approx(workbench.get_current_animation().get_marker_time(&"chain_open"), 1.25), "redo restores the moved time")
+
+	await click_marker_lane(marker_timeline, 1.0)
+	check(marker_popup.visible and marker_popup.item_count == 3, "right-clicking a marker opens its management menu")
+	if marker_popup.visible and marker_popup.item_count == 3:
+		marker_popup.id_pressed.emit(marker_popup.get_item_id(2))
+		marker_popup.hide()
+	await settle(2)
+	check(not workbench.get_current_animation().has_marker(&"cancel_from"), "remove edits the draft")
+	workbench.undo_edit()
+	check(workbench.get_current_animation().has_marker(&"cancel_from"), "removal is undoable")
+	check(workbench.save_animation() == OK, workbench.get_last_error())
+	var reloaded_markers := cold(clip_path) as Animation
+	check(reloaded_markers.get_marker_names() == PackedStringArray(["hit", "cancel_from", "chain_open"]), "all three markers reload from the .skanim")
+	check(is_equal_approx(reloaded_markers.get_marker_time(&"chain_open"), 1.25), "the moved time persists")
+
+	begin("the marker manager edits the project menu and preserves clip markers")
+	var open_markers := marker_timeline.get_parent().find_child("OpenMarkerManager", true, false) as Button
+	var marker_manager := workbench.get_node("MarkerManager") as ConfirmationDialog
+	var marker_grid := marker_manager.find_child("MarkerPresetGrid", true, false) as GridContainer
+	var add_preset := marker_manager.find_child("AddMarkerPreset", true, false) as Button
+	var marker_error := marker_manager.find_child("MarkerManagerError", true, false) as Label
+	const PRESETS_PATH := "res://animation_marker_presets.cfg"
+	open_markers.pressed.emit()
+	await settle(2)
+	check(marker_manager.visible and marker_grid.columns == 5 and marker_grid.get_child_count() == 20, "three presets load with the type and color columns")
+	check((marker_grid.get_child(0) as Label).text == "Label" and (marker_grid.get_child(1) as Label).text == "ID", "the first columns are Label and ID")
+	for index in 3:
+		check((marker_grid.get_child(6 + index * 5) as LineEdit).editable, "default preset IDs are editable")
+		check((marker_grid.get_child(7 + index * 5) as OptionButton).selected == 0, "default presets are single points")
+	var original_label := (marker_grid.get_child(5) as LineEdit).text
+	(marker_grid.get_child(5) as LineEdit).text = "Unsaved Name"
+	(marker_grid.get_child(6) as LineEdit).text = "unsaved_id"
+	add_preset.pressed.emit()
+	marker_manager.get_cancel_button().pressed.emit()
+	await settle(2)
+	open_markers.pressed.emit()
+	await settle(2)
+	check(marker_grid.get_child_count() == 20 and (marker_grid.get_child(5) as LineEdit).text == original_label and (marker_grid.get_child(6) as LineEdit).text == "hit", "cancel discards the changes")
+	(marker_grid.get_child(5) as LineEdit).text = "Impact"
+	(marker_grid.get_child(6) as LineEdit).text = "hit_contact"
+	(marker_grid.get_child(19) as Button).pressed.emit()
+	add_preset.pressed.emit()
+	(marker_grid.get_child(15) as LineEdit).text = "Guard Opens"
+	var guard_id := marker_grid.get_child(16) as LineEdit
+	guard_id.text = "hit_contact"
+	marker_manager.confirmed.emit()
+	check(marker_manager.visible and not marker_error.text.is_empty() and not FileAccess.file_exists(PRESETS_PATH), "duplicate IDs leave the edits pending")
+	guard_id.text = "guard_open"
+	var guard_color := Color(0.3, 0.55, 0.8)
+	(marker_grid.get_child(18) as ColorPickerButton).color = guard_color
+	marker_manager.confirmed.emit()
+	await settle(3)
+	check(not marker_manager.visible, "valid presets save and close the manager")
+	var preset_config := ConfigFile.new()
+	check(preset_config.load(PRESETS_PATH) == OK, "presets persist to a project file")
+	var preset_entries: Array = preset_config.get_value("markers", "presets", [])
+	check(preset_entries.size() == 3 and preset_entries[0]["id"] == "hit_contact" and preset_entries[0]["label"] == "Impact" and preset_entries[2]["id"] == "guard_open", "changed IDs and new presets are persisted")
+	check(not workbench.get_state()["clip_modified"] and workbench.get_current_animation().has_marker(&"hit") and workbench.get_current_animation().has_marker(&"cancel_from"), "presets can be renamed or deleted without changing existing markers")
+	await click_marker_lane(marker_timeline, 0.5)
+	check(marker_popup.visible and marker_popup.item_count == 4 and marker_popup.get_item_text(1) == "Impact", "renamed presets can be placed under their new ID")
+	if marker_popup.visible and marker_popup.item_count == 4:
+		marker_popup.id_pressed.emit(marker_popup.get_item_id(1))
+		marker_popup.hide()
+	var renamed_clip := workbench.get_current_animation()
+	check(renamed_clip.has_marker(&"hit_contact") and renamed_clip.has_marker(&"hit"), "placement uses the edited ID")
+	workbench.undo_edit()
+	await settle(2)
+	check(not workbench.get_state()["clip_modified"] and not workbench.get_current_animation().has_marker(&"hit_contact"), "undo restores the saved clip and clears the new marker")
+	await click_marker_lane(marker_timeline, 0.5)
+	check(marker_popup.visible and marker_popup.item_count == 4 and marker_popup.get_item_text(1).contains("Impact") and marker_popup.get_item_text(3) == "Guard Opens", "the timeline menu uses the saved list")
+	if marker_popup.visible and marker_popup.item_count == 4:
+		marker_popup.id_pressed.emit(marker_popup.get_item_id(3))
+		marker_popup.hide()
+	var guard_clip := workbench.get_current_animation()
+	check(guard_clip.has_marker(&"guard_open") and guard_clip.get_marker_color(&"guard_open").is_equal_approx(guard_color), "new markers use the preset ID and default color")
+	workbench.undo_edit()
+
+	begin("marker windows are edited as pairs and owned by the clip")
+	await settle(2)
+	open_markers.pressed.emit()
+	await settle(2)
+	(marker_grid.get_child(6) as LineEdit).text = "hit"
+	(marker_grid.get_child(7) as OptionButton).select(1)
+	marker_manager.confirmed.emit()
+	await settle(2)
+	check(preset_config.load(PRESETS_PATH) == OK and preset_config.get_value("markers", "presets")[0]["window"], "the window type is persisted in the preset catalog")
+	workbench.set_selection(0.2, 0.4)
+	await click_marker_lane(marker_timeline, 0.7)
+	if marker_popup.visible:
+		marker_popup.id_pressed.emit(marker_popup.get_item_id(1))
+		marker_popup.hide()
+	var selected_window := workbench.get_current_animation()
+	check(selected_window.has_marker(&"hit_start") and is_equal_approx(selected_window.get_marker_time(&"hit_start"), 0.2) and is_equal_approx(selected_window.get_marker_time(&"hit_end"), 13.0 / 30.0), "a selected inclusive range ends at the following frame")
+	workbench.undo_edit()
+	await settle(2)
+	workbench.select_animation(&"Run")
+	await settle(2)
+	await click_marker_lane(marker_timeline, 0.2)
+	check(marker_popup.visible and marker_popup.get_item_text(1).begins_with("Impact"), "the changed preset is available to place")
+	if marker_popup.visible:
+		marker_popup.id_pressed.emit(marker_popup.get_item_id(1))
+		marker_popup.hide()
+	await settle(2)
+	await click_marker_lane(marker_timeline, 0.1, MOUSE_BUTTON_LEFT)
+	check(not workbench.get_current_animation().has_marker(&"hit_start"), "an end before the start leaves the clip untouched")
+	await click_marker_lane(marker_timeline, 0.8, MOUSE_BUTTON_LEFT)
+	const WINDOWS_META := &"_animation_marker_windows"
+	var placed_window := workbench.get_current_animation()
+	check(placed_window.has_marker(&"hit") and placed_window.has_marker(&"hit_start") and placed_window.has_marker(&"hit_end"), "the original point and native endpoints coexist")
+	check(placed_window.get_meta(WINDOWS_META, PackedStringArray()) == PackedStringArray(["hit"]), "the clip owns the pairing")
+	check(is_equal_approx(placed_window.get_marker_time(&"hit_start"), 0.2) and is_equal_approx(placed_window.get_marker_time(&"hit_end"), 0.8), "the window uses the selected frames")
+	await drag_marker(marker_timeline, 0.2, 0.3)
+	var moved_window := workbench.get_current_animation()
+	check(is_equal_approx(moved_window.get_marker_time(&"hit_start"), 0.3), "dragging the starting handle resizes the window")
+	await drag_marker(marker_timeline, 0.3, 0.9)
+	check(workbench.get_current_animation() == moved_window, "the start cannot cross the end")
+	workbench.undo_edit()
+	check(is_equal_approx(workbench.get_current_animation().get_marker_time(&"hit_start"), 0.2), "undo restores both window timings")
+	workbench.redo_edit()
+	check(is_equal_approx(workbench.get_current_animation().get_marker_time(&"hit_start"), 0.3), "redo restores the moved endpoint")
+
+	var clipped_window := AnimationWorkbenchEditorPlugin.delete_clip_range(moved_window, 0.2, 0.4).get("animation") as Animation
+	check(clipped_window != null and is_equal_approx(clipped_window.get_marker_time(&"hit_start"), 0.2) and is_equal_approx(clipped_window.get_marker_time(&"hit_end"), 0.6), "a cut through one boundary shrinks the window")
+	var removed_window := AnimationWorkbenchEditorPlugin.delete_clip_range(moved_window, 0.25, 0.9).get("animation") as Animation
+	check(removed_window != null and not removed_window.has_marker(&"hit_start") and not removed_window.has_marker(&"hit_end") and not removed_window.has_meta(WINDOWS_META), "cutting the entire window removes both endpoints")
+	check(workbench.save_animation() == OK, workbench.get_last_error())
+	var disk_window := cold(clip_path) as Animation
+	check(disk_window.get_meta(WINDOWS_META, PackedStringArray()) == PackedStringArray(["hit"]) and is_equal_approx(disk_window.get_marker_time(&"hit_end"), 0.8), "the saved clip has the pair and endpoint timings")
+
+	open_markers.pressed.emit()
+	await settle(2)
+	(marker_grid.get_child(9) as Button).pressed.emit()
+	marker_manager.confirmed.emit()
+	await settle(2)
+	await click_marker_lane(marker_timeline, 0.5)
+	check(marker_popup.visible and marker_popup.item_count >= 4 and marker_popup.get_item_text(0).contains("hit"), "the orphaned window remains manageable using its ID")
+	if marker_popup.visible and marker_popup.item_count >= 4:
+		marker_popup.id_pressed.emit(marker_popup.get_item_id(3))
+		marker_popup.hide()
+	var deleted_window := workbench.get_current_animation()
+	check(deleted_window.has_marker(&"hit") and not deleted_window.has_marker(&"hit_start") and not deleted_window.has_marker(&"hit_end"), "deleting the window removes both endpoints and keeps the old point")
+	check(workbench.save_animation() == OK, workbench.get_last_error())
+	var saved_deletion := cold(clip_path) as Animation
+	check(saved_deletion.has_marker(&"hit") and not saved_deletion.has_marker(&"hit_start") and not saved_deletion.has_marker(&"hit_end") and not saved_deletion.has_meta(WINDOWS_META), "saving deletion clears both endpoint markers and the pairing")
+	workbench.undo_edit()
+	check(workbench.get_state()["clip_modified"] and workbench.get_current_animation().get_meta(WINDOWS_META, PackedStringArray()).has("hit"), "one undo restores the window across saves")
+	check(workbench.save_animation() == OK, workbench.get_last_error())
+	await settle(2)
+
 	begin("animation clips open the owning skeleton document")
 	var scene_tabs := find_scene_tabs()
 	check(scene_tabs != null, "central tab bar found")
@@ -1435,6 +1610,42 @@ func click_tab_close(p_tabs: TabBar, p_tab: int) -> void:
 		event.pressed = pressed
 		Input.parse_input_event(event)
 		await get_tree().process_frame
+
+
+func marker_lane_position(timeline: Range, time: float) -> Vector2:
+	var scale := EditorInterface.get_editor_scale()
+	var x := 12.0 * scale + time / timeline.max_value * (timeline.size.x - 24.0 * scale)
+	return timeline.get_global_transform_with_canvas() * Vector2(x, 91.0 * scale)
+
+
+func send_marker_button(timeline: Range, position: Vector2, button: MouseButton, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	event.position = position
+	event.global_position = position
+	timeline.get_viewport().push_input(event)
+
+
+func click_marker_lane(timeline: Range, time: float, button := MOUSE_BUTTON_RIGHT) -> void:
+	var position := marker_lane_position(timeline, time)
+	send_marker_button(timeline, position, button, true)
+	send_marker_button(timeline, position, button, false)
+	await settle(2)
+
+
+func drag_marker(timeline: Range, from: float, to: float) -> void:
+	var start := marker_lane_position(timeline, from)
+	var finish := marker_lane_position(timeline, to)
+	send_marker_button(timeline, start, MOUSE_BUTTON_LEFT, true)
+	var motion := InputEventMouseMotion.new()
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion.position = finish
+	motion.global_position = finish
+	motion.relative = finish - start
+	timeline.get_viewport().push_input(motion)
+	send_marker_button(timeline, finish, MOUSE_BUTTON_LEFT, false)
+	await settle(2)
 
 
 func find_clip_list() -> Tree:

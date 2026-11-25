@@ -30,6 +30,11 @@ func check_pack() -> void:
 		and not ResourceLoader.exists("res://characters/copy.sk")
 	)
 	if passed:
+		var run := player.get_animation(&"Run")
+		passed = run != null and run.get_meta(&"_animation_marker_windows", PackedStringArray()).has("hit")
+		passed = passed and run.has_marker(&"hit_start") and run.has_marker(&"hit_end")
+		passed = passed and is_equal_approx(run.get_marker_time(&"hit_start"), 0.3) and is_equal_approx(run.get_marker_time(&"hit_end"), 0.8)
+	if passed:
 		var bone := skeleton.find_bone("Arm")
 		tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 		if rebound:
@@ -43,5 +48,5 @@ func check_pack() -> void:
 	if passed:
 		print("REBOUND_ANIMATION_PACK_PASS" if rebound else "SELECTED_ANIMATION_PACK_PASS")
 	else:
-		printerr("The pack must contain both animation libraries and the character's tree must animate the model.")
+		printerr("The pack must contain the expected animation libraries and marker window, and the character's tree must animate the model.")
 	quit(0 if passed else 1)

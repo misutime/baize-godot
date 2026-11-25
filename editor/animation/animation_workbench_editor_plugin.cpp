@@ -31,6 +31,7 @@
 #include "animation_workbench_editor_plugin.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -62,14 +63,17 @@
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/check_box.h"
+#include "scene/gui/color_picker.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/flow_container.h"
+#include "scene/gui/grid_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/menu_button.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/popup_menu.h"
+#include "scene/gui/scroll_container.h"
 #include "scene/gui/spin_box.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/subviewport_container.h"
@@ -92,6 +96,55 @@ AnimationWorkbenchEditorPlugin *AnimationWorkbenchEditorPlugin::singleton = null
 
 static constexpr int WORKBENCH_SECONDS_DECIMALS = 3;
 static constexpr double WORKBENCH_SECONDS_STEP = 0.001;
+static constexpr const char *WORKBENCH_MARKER_PRESETS_PATH = "res://animation_marker_presets.cfg";
+
+enum {
+	MARKER_GO_TO,
+	MARKER_WINDOW_END,
+	MARKER_REMOVE,
+	MARKER_MANAGE,
+	MARKER_PRESET_BASE,
+};
+
+static StringName workbench_marker_window_edge(const StringName &p_id, bool p_start) {
+	return String(p_id) + (p_start ? "_start" : "_end");
+}
+
+// Only window IDs need metadata. Both times and the color live on the native markers.
+static PackedStringArray workbench_marker_window_ids(const Ref<Animation> &p_clip) {
+	return p_clip->get_meta(SNAME("_animation_marker_windows"), PackedStringArray());
+}
+
+static void workbench_set_marker_window_ids(const Ref<Animation> &p_clip, const PackedStringArray &p_ids) {
+	if (p_ids.is_empty()) {
+		p_clip->remove_meta(SNAME("_animation_marker_windows"));
+	} else {
+		p_clip->set_meta(SNAME("_animation_marker_windows"), p_ids);
+	}
+}
+
+static bool workbench_marker_window_bounds(const Ref<Animation> &p_clip, const StringName &p_id, double &r_start, double &r_end) {
+	const StringName start = workbench_marker_window_edge(p_id, true);
+	const StringName end = workbench_marker_window_edge(p_id, false);
+	if (!p_clip->has_marker(start) || !p_clip->has_marker(end)) {
+		return false;
+	}
+	r_start = p_clip->get_marker_time(start);
+	r_end = p_clip->get_marker_time(end);
+	return r_start >= 0 && r_end <= p_clip->get_length() && r_start < r_end;
+}
+
+static StringName workbench_marker_window_owner(const Ref<Animation> &p_clip, const StringName &p_marker) {
+	const String name = p_marker;
+	const String id = name.ends_with("_start") ? name.trim_suffix("_start") : name.trim_suffix("_end");
+	if (id != name && workbench_marker_window_ids(p_clip).has(id)) {
+		double start, end;
+		if (workbench_marker_window_bounds(p_clip, id, start, end)) {
+			return id;
+		}
+	}
+	return StringName();
+}
 
 static String workbench_seconds(double p_seconds) {
 	return String::num(p_seconds, WORKBENCH_SECONDS_DECIMALS).pad_decimals(WORKBENCH_SECONDS_DECIMALS);
@@ -112,11 +165,15 @@ void AnimationClipTimeline::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("drag_started"));
 	ADD_SIGNAL(MethodInfo("selection_changed", PropertyInfo(Variant::FLOAT, "first"), PropertyInfo(Variant::FLOAT, "last")));
 	ADD_SIGNAL(MethodInfo("selection_cleared"));
+	ADD_SIGNAL(MethodInfo("marker_menu_requested", PropertyInfo(Variant::VECTOR2, "position"), PropertyInfo(Variant::FLOAT, "time"), PropertyInfo(Variant::STRING_NAME, "marker"), PropertyInfo(Variant::BOOL, "window")));
+	ADD_SIGNAL(MethodInfo("marker_moved", PropertyInfo(Variant::STRING_NAME, "marker"), PropertyInfo(Variant::FLOAT, "time")));
+	ADD_SIGNAL(MethodInfo("marker_window_selected", PropertyInfo(Variant::STRING_NAME, "id"), PropertyInfo(Variant::FLOAT, "start"), PropertyInfo(Variant::FLOAT, "end")));
+	ADD_SIGNAL(MethodInfo("marker_window_canceled"));
 }
 
 AnimationClipTimeline::AnimationClipTimeline() {
 	set_name("AnimationClipTimeline");
-	set_custom_minimum_size(Size2(0, 84 * EDSCALE));
+	set_custom_minimum_size(Size2(0, 104 * EDSCALE));
 	set_tooltip_text(TTR("Drag to scrub. Drag in the bottom strip to select a range. Right-click to clear the selection."));
 	set_focus_mode(FOCUS_ALL);
 	set_step(0);
@@ -127,11 +184,60 @@ Rect2 AnimationClipTimeline::_get_selection_lane() const {
 	return Rect2(12 * EDSCALE, 68 * EDSCALE, MAX(1.0, get_size().x - 24 * EDSCALE), 12 * EDSCALE);
 }
 
+Rect2 AnimationClipTimeline::_get_marker_lane() const {
+	const Rect2 selection_lane = _get_selection_lane();
+	return Rect2(selection_lane.position.x, 82 * EDSCALE, selection_lane.size.x, 18 * EDSCALE);
+}
+
+const AnimationClipTimeline::Marker *AnimationClipTimeline::_marker_at(double p_x) const {
+	const Marker *nearest = nullptr;
+	double distance = 6 * EDSCALE;
+	for (const Marker &marker : clip_markers) {
+		if (marker.time < view_start || marker.time > view_start + view_span) {
+			continue;
+		}
+		const double delta = Math::abs(_x_at(marker.time) - p_x);
+		if (delta < distance) {
+			nearest = &marker;
+			distance = delta;
+		}
+	}
+	return nearest;
+}
+
+const AnimationClipTimeline::MarkerWindow *AnimationClipTimeline::_marker_window_at(double p_x) const {
+	const MarkerWindow *nearest = nullptr;
+	const double time = _time_at(p_x);
+	for (const MarkerWindow &interval : clip_marker_windows) {
+		if (time >= interval.start && time <= interval.end && (!nearest || interval.end - interval.start < nearest->end - nearest->start)) {
+			nearest = &interval;
+		}
+	}
+	return nearest;
+}
+
 Control::CursorShape AnimationClipTimeline::get_cursor_shape(const Point2 &p_pos) const {
+	if (drag == MARKER || (drag == NONE && _get_marker_lane().has_point(p_pos) && _marker_at(p_pos.x))) {
+		return CURSOR_HSIZE;
+	}
 	if (duration > 0 && (drag == SELECTION || (drag == NONE && _get_selection_lane().has_point(p_pos)))) {
 		return CURSOR_CROSS;
 	}
 	return Range::get_cursor_shape(p_pos);
+}
+
+String AnimationClipTimeline::get_tooltip(const Point2 &p_pos) const {
+	if (duration > 0 && _get_marker_lane().has_point(p_pos)) {
+		if (const Marker *marker = _marker_at(p_pos.x)) {
+			const String label = get_marker_label(marker->window == StringName() ? marker->name : marker->window);
+			return vformat(TTR("%s (%s s)\nDrag to move. Right-click to manage."), label, workbench_seconds(marker->time));
+		}
+		if (const MarkerWindow *interval = _marker_window_at(p_pos.x)) {
+			return vformat(TTR("%s (%s - %s s)"), get_marker_label(interval->id), workbench_seconds(interval->start), workbench_seconds(interval->end));
+		}
+		return TTR("Right-click to add a marker here.");
+	}
+	return Range::get_tooltip(p_pos);
 }
 
 double AnimationClipTimeline::_time_at(double p_x) const {
@@ -180,9 +286,58 @@ void AnimationClipTimeline::set_clip(const Ref<Animation> &p_clip, double p_rate
 		}
 	}
 	set_max(MAX(duration, 0.001));
+	cancel_marker_window();
+	set_markers(p_clip);
 	_clear_selection();
 	drag = NONE;
 	fit();
+}
+
+void AnimationClipTimeline::set_markers(const Ref<Animation> &p_clip) {
+	clip_markers.clear();
+	clip_marker_windows.clear();
+	if (p_clip.is_valid()) {
+		HashMap<StringName, StringName> owners;
+		for (const String &id : workbench_marker_window_ids(p_clip)) {
+			double start, end;
+			if (workbench_marker_window_bounds(p_clip, id, start, end)) {
+				const StringName start_marker = workbench_marker_window_edge(id, true);
+				clip_marker_windows.push_back({ id, start, end, p_clip->get_marker_color(start_marker) });
+				owners.insert(start_marker, id);
+				owners.insert(workbench_marker_window_edge(id, false), id);
+			}
+		}
+		for (const String &marker : p_clip->get_marker_names()) {
+			const StringName *owner = owners.getptr(marker);
+			clip_markers.push_back({ marker, p_clip->get_marker_time(marker), p_clip->get_marker_color(marker), owner ? *owner : StringName() });
+		}
+	}
+	queue_redraw();
+}
+
+void AnimationClipTimeline::set_marker_labels(const HashMap<StringName, String> &p_labels) {
+	marker_labels = p_labels;
+	queue_redraw();
+}
+
+String AnimationClipTimeline::get_marker_label(const StringName &p_marker) const {
+	const String *label = marker_labels.getptr(p_marker);
+	return label ? *label : vformat(TTR("Unnamed (%s)"), p_marker);
+}
+
+void AnimationClipTimeline::begin_marker_window(const StringName &p_id, double p_start) {
+	pending_marker_window = p_id;
+	pending_window_start = pending_window_end = p_start;
+	set_value(p_start);
+	queue_redraw();
+}
+
+void AnimationClipTimeline::cancel_marker_window() {
+	if (pending_marker_window != StringName()) {
+		pending_marker_window = StringName();
+		emit_signal("marker_window_canceled");
+		queue_redraw();
+	}
 }
 
 void AnimationClipTimeline::_clear_selection() {
@@ -232,6 +387,85 @@ double AnimationClipTimeline::get_cut_end() const {
 void AnimationClipTimeline::set_frames(bool p_frames) {
 	frames = p_frames && rate > 0;
 	queue_redraw();
+}
+
+void AnimationClipTimeline::_draw_marker_lane(const Ref<Font> &p_font, int p_font_size) {
+	const Rect2 lane = _get_marker_lane();
+	const double middle = lane.get_center().y;
+	const double end_x = lane.get_end().x;
+	const double radius = 4 * EDSCALE;
+	Color hint = get_theme_color(SNAME("font_color"), SNAME("Label"));
+	hint.a *= 0.65;
+	draw_rect(lane, Color(0.28, 0.38, 0.48, 0.25));
+	const double baseline = middle + (p_font->get_ascent(p_font_size) - p_font->get_descent(p_font_size)) / 2;
+	if (clip_markers.is_empty() && pending_marker_window == StringName()) {
+		draw_string(p_font, Vector2(lane.position.x + 5 * EDSCALE, baseline), TTR("Markers (right-click to add)"), HORIZONTAL_ALIGNMENT_LEFT, lane.size.x - 5 * EDSCALE, p_font_size, hint);
+		return;
+	}
+	for (const MarkerWindow &interval : clip_marker_windows) {
+		double start = interval.start;
+		double end = interval.end;
+		if (drag == MARKER && marker_dragged && dragged_marker.window == interval.id) {
+			if (dragged_marker.name == workbench_marker_window_edge(interval.id, true)) {
+				start = get_value();
+			} else {
+				end = get_value();
+			}
+		}
+		_draw_marker_window(start, end, interval.color);
+		const double text_x = MAX(double(lane.position.x), _x_at(start)) + 5 * EDSCALE;
+		const double text_width = MIN(end_x, _x_at(end)) - text_x - 5 * EDSCALE;
+		const String label = get_marker_label(interval.id);
+		if (text_width >= p_font->get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size).x) {
+			draw_string(p_font, Vector2(text_x, baseline), label, HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size, get_theme_color(SNAME("font_color"), SNAME("Label")));
+		}
+	}
+	if (pending_marker_window != StringName()) {
+		_draw_marker_window(pending_window_start, MAX(pending_window_start, pending_window_end), get_theme_color(SNAME("accent_color"), SNAME("Editor")));
+	}
+	for (int index = 0; index < clip_markers.size(); index++) {
+		const Marker &marker = clip_markers[index];
+		if (marker.window != StringName()) {
+			continue;
+		}
+		const bool moving = drag == MARKER && marker_dragged && marker.name == dragged_marker.name;
+		const double x = _x_at(moving ? get_value() : marker.time);
+		if (x < lane.position.x || x > end_x) {
+			continue;
+		}
+		draw_colored_polygon({ Vector2(x, middle - radius), Vector2(x + radius, middle), Vector2(x, middle + radius), Vector2(x - radius, middle) }, marker.color);
+		const double text_x = x + 8 * EDSCALE;
+		double right = end_x;
+		if (!moving && index + 1 < clip_markers.size()) {
+			right = MIN(right, _x_at(clip_markers[index + 1].time) - 6 * EDSCALE);
+		}
+		const String label = get_marker_label(marker.name);
+		if (right - text_x >= p_font->get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size).x) {
+			draw_string(p_font, Vector2(text_x, baseline), label, HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size, hint);
+		}
+	}
+}
+
+void AnimationClipTimeline::_draw_marker_window(double p_start, double p_end, const Color &p_color) {
+	if (p_end < p_start) {
+		return;
+	}
+	const Rect2 lane = _get_marker_lane();
+	const double x_start = _x_at(p_start);
+	const double x_end = _x_at(p_end);
+	const double left = MAX(double(lane.position.x), x_start);
+	const double right = MIN(double(lane.get_end().x), x_end);
+	if (right < left) {
+		return;
+	}
+	const double top = lane.position.y + 2 * EDSCALE;
+	const double height = lane.size.y - 4 * EDSCALE;
+	draw_rect(Rect2(left, top, right - left, height), Color(p_color, p_color.a * 0.28f));
+	for (double edge : { x_start, x_end }) {
+		if (edge >= lane.position.x && edge <= lane.get_end().x) {
+			draw_rect(Rect2(edge - EDSCALE, top, 2 * EDSCALE, height), p_color);
+		}
+	}
 }
 
 void AnimationClipTimeline::_notification(int p_what) {
@@ -291,9 +525,10 @@ void AnimationClipTimeline::_notification(int p_what) {
 			}
 		}
 	}
+	_draw_marker_lane(font, font_size);
 	const double head = _x_at(get_value());
 	if (head >= lane.position.x && head <= lane.get_end().x) {
-		draw_line(Vector2(head, 27 * EDSCALE), Vector2(head, selection_lane.get_end().y), accent, 2 * EDSCALE);
+		draw_line(Vector2(head, 27 * EDSCALE), Vector2(head, _get_marker_lane().get_end().y), accent, 2 * EDSCALE);
 		Vector<Vector2> triangle = { Vector2(head - 5 * EDSCALE, 26 * EDSCALE), Vector2(head + 5 * EDSCALE, 26 * EDSCALE), Vector2(head, 33 * EDSCALE) };
 		draw_colored_polygon(triangle, accent);
 	}
@@ -305,6 +540,12 @@ void AnimationClipTimeline::_move(double p_x) {
 	} else {
 		const double pointer_time = _time_at(p_x);
 		const double t = drag == SELECTION ? snap_selection(pointer_time) : snap(pointer_time);
+		if (drag == MARKER) {
+			marker_dragged |= Math::abs(p_x - anchor) >= 3 * EDSCALE;
+			if (!marker_dragged) {
+				return;
+			}
+		}
 		set_value(t);
 		if (drag == SELECTION) {
 			emit_signal("selection_changed", MIN(anchor, t), MAX(anchor, t));
@@ -318,6 +559,11 @@ void AnimationClipTimeline::gui_input(const Ref<InputEvent> &p_event) {
 		return;
 	}
 	Ref<InputEventKey> key = p_event;
+	if (pending_marker_window != StringName() && key.is_valid() && key->is_pressed() && key->get_keycode() == Key::ESCAPE) {
+		cancel_marker_window();
+		accept_event();
+		return;
+	}
 	if (key.is_valid() && key->is_pressed() && (key->get_keycode() == Key::LEFT || key->get_keycode() == Key::RIGHT)) {
 		emit_signal("drag_started");
 		set_value(snap(get_value() + (key->get_keycode() == Key::LEFT ? -1 : 1) / (rate > 0 ? rate : 1000.0)));
@@ -326,7 +572,22 @@ void AnimationClipTimeline::gui_input(const Ref<InputEvent> &p_event) {
 	Ref<InputEventMouseButton> button = p_event;
 	if (button.is_valid()) {
 		const MouseButton index = button->get_button_index();
-		if (selection_active && button->is_pressed() && index == MouseButton::RIGHT) {
+		const bool in_marker_lane = _get_marker_lane().has_point(button->get_position());
+		if (in_marker_lane && button->is_pressed() && index == MouseButton::RIGHT) {
+			grab_focus();
+			emit_signal("drag_started");
+			if (pending_marker_window != StringName()) {
+				cancel_marker_window();
+			} else {
+				const double x = button->get_position().x;
+				const Marker *marker = _marker_at(x);
+				const MarkerWindow *interval = marker ? nullptr : _marker_window_at(x);
+				const StringName window_id = marker ? marker->window : (interval ? interval->id : StringName());
+				const StringName target = window_id != StringName() ? window_id : (marker ? marker->name : StringName());
+				emit_signal("marker_menu_requested", button->get_position(), snap(_time_at(x)), target, window_id != StringName());
+			}
+			accept_event();
+		} else if (selection_active && button->is_pressed() && index == MouseButton::RIGHT) {
 			_clear_selection();
 			emit_signal("selection_cleared");
 			accept_event();
@@ -344,11 +605,34 @@ void AnimationClipTimeline::gui_input(const Ref<InputEvent> &p_event) {
 			accept_event();
 		} else if (index == MouseButton::LEFT) {
 			if (!button->is_pressed()) {
+				const bool moved = drag == MARKER && marker_dragged;
 				drag = NONE;
+				if (moved) {
+					emit_signal("marker_moved", dragged_marker.name, get_value());
+					queue_redraw();
+					accept_event();
+				}
 				return;
 			}
 			grab_focus();
 			emit_signal("drag_started");
+			if (in_marker_lane) {
+				if (pending_marker_window != StringName()) {
+					pending_window_end = snap(_time_at(button->get_position().x));
+					emit_signal("marker_window_selected", pending_marker_window, pending_window_start, pending_window_end);
+					accept_event();
+					return;
+				}
+				if (const Marker *marker = _marker_at(button->get_position().x)) {
+					drag = MARKER;
+					dragged_marker = *marker;
+					marker_dragged = false;
+					anchor = button->get_position().x;
+					set_value(marker->time);
+					accept_event();
+					return;
+				}
+			}
 			drag = _get_selection_lane().has_point(button->get_position()) ? SELECTION : HEAD;
 			anchor = snap_selection(_time_at(button->get_position().x));
 			if (drag == SELECTION && selection_end > selection_start) {
@@ -366,6 +650,9 @@ void AnimationClipTimeline::gui_input(const Ref<InputEvent> &p_event) {
 	if (motion.is_valid() && drag != NONE) {
 		_move(motion->get_position().x);
 		accept_event();
+	} else if (motion.is_valid() && pending_marker_window != StringName() && _get_marker_lane().has_point(motion->get_position())) {
+		pending_window_end = snap(_time_at(motion->get_position().x));
+		queue_redraw();
 	}
 }
 
@@ -669,6 +956,13 @@ AnimationWorkbenchEditorPlugin::AnimationWorkbenchEditorPlugin() {
 	timeline->connect("value_changed", callable_mp(this, &AnimationWorkbenchEditorPlugin::_sample));
 	timeline->connect("selection_changed", callable_mp(this, &AnimationWorkbenchEditorPlugin::_set_selection));
 	timeline->connect("selection_cleared", callable_mp(this, &AnimationWorkbenchEditorPlugin::_update_selection_fields).bind(Vector2()));
+	timeline->connect("marker_menu_requested", callable_mp(this, &AnimationWorkbenchEditorPlugin::_show_marker_menu));
+	timeline->connect("marker_moved", callable_mp(this, &AnimationWorkbenchEditorPlugin::_place_marker));
+	timeline->connect("marker_window_selected", callable_mp(this, &AnimationWorkbenchEditorPlugin::_create_marker_window));
+	marker_menu = memnew(PopupMenu);
+	marker_menu->set_name("ClipMarkerMenu");
+	timeline->add_child(marker_menu);
+	marker_menu->connect(SceneStringName(id_pressed), callable_mp(this, &AnimationWorkbenchEditorPlugin::_marker_menu_pressed));
 	HFlowContainer *edit_controls = memnew(HFlowContainer);
 	controls->add_child(edit_controls);
 	HBoxContainer *range = memnew(HBoxContainer);
@@ -710,9 +1004,11 @@ AnimationWorkbenchEditorPlugin::AnimationWorkbenchEditorPlugin() {
 	save_button = workbench_button(actions, TTR("Save"), callable_mp(this, &AnimationWorkbenchEditorPlugin::save_animation));
 	save_button->set_tooltip_text(TTR("Save Current Clip"));
 	workbench_button(actions, TTR("Save As..."), callable_mp(this, &AnimationWorkbenchEditorPlugin::_save_as_requested))->set_tooltip_text(TTR("Save Clip As..."));
+	workbench_button(actions, TTR("Marker Manager"), callable_mp(this, &AnimationWorkbenchEditorPlugin::_show_marker_manager))->set_name("OpenMarkerManager");
 	status = memnew(Label);
 	status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	controls->add_child(status);
+	timeline->connect("marker_window_canceled", callable_mp(status, &Label::set_text).bind(String()));
 	VBoxContainer *sidebar = memnew(VBoxContainer);
 	sidebar->set_custom_minimum_size(Size2(290 * EDSCALE, 0));
 	split->add_child(sidebar);
@@ -790,6 +1086,7 @@ AnimationWorkbenchEditorPlugin::AnimationWorkbenchEditorPlugin() {
 	navigation->connect("custom_action", callable_mp(this, &AnimationWorkbenchEditorPlugin::_navigation_discard));
 	navigation->connect("canceled", callable_mp(this, &AnimationWorkbenchEditorPlugin::_navigation_cancel));
 	add_child(navigation);
+	_build_marker_manager();
 	save_as = memnew(EditorFileDialog);
 	save_as->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
 	save_as->add_filter("*.skanim", TTR("Skeleton Animation"));
@@ -1607,6 +1904,7 @@ void AnimationWorkbenchEditorPlugin::_clear_model() {
 	}
 	model = nullptr;
 	sample_player = nullptr;
+	marker_menu->hide();
 	timeline->set_clip(Ref<Animation>(), 0);
 	list->clear();
 	clip_title->set_text(String());
@@ -2589,7 +2887,7 @@ void AnimationWorkbenchEditorPlugin::_select(const StringName &p_name, bool p_pl
 	if (!drafts.has(current_clip)) {
 		Draft draft;
 		draft.source = source;
-		draft.states.push_back(source->duplicate(true));
+		draft.states.push_back({ source->duplicate(true) });
 		drafts.insert(current_clip, draft);
 		source->connect_changed(callable_mp(this, &AnimationWorkbenchEditorPlugin::_source_changed).bind(current_clip));
 	}
@@ -2693,12 +2991,389 @@ void AnimationWorkbenchEditorPlugin::_render_draft() {
 	_update_readout_emphasis();
 	_update_selection_fields(Vector2());
 	_sample(0);
+	_update_draft_controls();
+}
+
+void AnimationWorkbenchEditorPlugin::_update_draft_controls() {
+	const Draft &draft = drafts[current_clip];
 	const String clip_name = documents[current_document].animation;
 	clip_title->set_text((draft.dirty() ? "* " : "") + clip_name);
 	clip_title->set_tooltip_text(clip_name);
 	_update_controls();
 	_update_document_status();
 	_filter(search->get_text());
+}
+
+void AnimationWorkbenchEditorPlugin::_load_marker_presets() {
+	marker_presets = {
+		{ SNAME("hit"), TTR("Hit"), Color::hex(0xf59579ff) },
+		{ SNAME("chain_open"), TTR("Combo Available"), Color::hex(0x8dc1ffff) },
+		{ SNAME("cancel_from"), TTR("Move / Dodge Cancel Available"), Color::hex(0xa3d39cff) },
+	};
+	if (FileAccess::exists(WORKBENCH_MARKER_PRESETS_PATH)) {
+		Ref<ConfigFile> config;
+		config.instantiate();
+		if (config->load(WORKBENCH_MARKER_PRESETS_PATH) == OK) {
+			const Variant value = config->get_value("markers", "presets", Array());
+			if (value.get_type() == Variant::ARRAY) {
+				marker_presets.clear();
+				HashSet<StringName> ids;
+				for (const Variant &entry : Array(value)) {
+					if (entry.get_type() != Variant::DICTIONARY) {
+						continue;
+					}
+					const Dictionary preset_data = entry;
+					const Variant id_value = preset_data.get("id", Variant());
+					const Variant label_value = preset_data.get("label", Variant());
+					const Variant color = preset_data.get("color", Color(1, 1, 1));
+					if (id_value.get_type() != Variant::STRING || label_value.get_type() != Variant::STRING || color.get_type() != Variant::COLOR) {
+						continue;
+					}
+					const StringName id = String(id_value).strip_edges();
+					const String label = String(label_value).strip_edges();
+					if (id != StringName() && !label.is_empty() && !ids.has(id)) {
+						marker_presets.push_back({ id, label, color, bool(preset_data.get("window", false)) });
+						ids.insert(id);
+					}
+				}
+			}
+		}
+	}
+	_update_marker_labels();
+}
+
+void AnimationWorkbenchEditorPlugin::_update_marker_labels() {
+	HashMap<StringName, String> labels;
+	for (const MarkerPreset &preset : marker_presets) {
+		labels.insert(preset.id, preset.label);
+	}
+	timeline->set_marker_labels(labels);
+}
+
+void AnimationWorkbenchEditorPlugin::_build_marker_manager() {
+	marker_manager = memnew(ConfirmationDialog);
+	marker_manager->set_name("MarkerManager");
+	marker_manager->set_title(TTR("Marker Manager"));
+	marker_manager->set_ok_button_text(TTR("Save"));
+	marker_manager->set_hide_on_ok(false);
+	marker_manager->connect(SceneStringName(confirmed), callable_mp(this, &AnimationWorkbenchEditorPlugin::_save_marker_presets));
+	add_child(marker_manager);
+
+	VBoxContainer *layout = memnew(VBoxContainer);
+	marker_manager->add_child(layout);
+	ScrollContainer *scroll = memnew(ScrollContainer);
+	scroll->set_custom_minimum_size(Size2(0, 180 * EDSCALE));
+	scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+	scroll->set_follow_focus(true);
+	layout->add_child(scroll);
+	marker_manager_grid = memnew(GridContainer);
+	marker_manager_grid->set_name("MarkerPresetGrid");
+	marker_manager_grid->set_columns(5);
+	marker_manager_grid->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	scroll->add_child(marker_manager_grid);
+	for (const char *heading : { "Label", "ID" }) {
+		Label *column = memnew(Label(heading));
+		column->set_auto_translate_mode(Node::AUTO_TRANSLATE_MODE_DISABLED);
+		marker_manager_grid->add_child(column);
+	}
+	marker_manager_grid->add_child(memnew(Label(TTR("Type"))));
+	marker_manager_grid->add_child(memnew(Label(TTR("Default Color"))));
+	marker_manager_grid->add_child(memnew(Control));
+
+	HBoxContainer *actions = memnew(HBoxContainer);
+	layout->add_child(actions);
+	workbench_button(actions, TTR("New Marker Preset"), callable_mp(this, &AnimationWorkbenchEditorPlugin::_add_marker_preset))->set_name("AddMarkerPreset");
+	marker_manager_error = memnew(Label);
+	marker_manager_error->set_name("MarkerManagerError");
+	marker_manager_error->set_auto_translate_mode(Node::AUTO_TRANSLATE_MODE_DISABLED);
+	marker_manager_error->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	marker_manager_error->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	actions->add_child(marker_manager_error);
+}
+
+void AnimationWorkbenchEditorPlugin::_show_marker_manager() {
+	marker_menu->hide();
+	timeline->cancel_marker_window();
+	while (marker_manager_grid->get_child_count() > marker_manager_grid->get_columns()) {
+		Node *cell = marker_manager_grid->get_child(-1);
+		marker_manager_grid->remove_child(cell);
+		cell->queue_free();
+	}
+	marker_preset_rows.clear();
+	for (const MarkerPreset &preset : marker_presets) {
+		_add_marker_preset_row(preset);
+	}
+	marker_manager_error->set_text(String());
+	marker_manager->popup_centered(Size2i(600, 320) * EDSCALE);
+}
+
+void AnimationWorkbenchEditorPlugin::_add_marker_preset() {
+	_add_marker_preset_row({ StringName(), String(), Color(1, 1, 1) });
+	marker_preset_rows[marker_preset_rows.size() - 1].label->grab_focus();
+}
+
+void AnimationWorkbenchEditorPlugin::_add_marker_preset_row(const MarkerPreset &p_preset) {
+	MarkerPresetRow row;
+	row.label = memnew(LineEdit(TTR("Marker Name")));
+	row.label->set_text(p_preset.label);
+	row.label->set_accessibility_name(TTR("Marker Name"));
+	row.label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	marker_manager_grid->add_child(row.label);
+	row.id = memnew(LineEdit(TTR("Script ID")));
+	row.id->set_text(p_preset.id);
+	row.id->set_accessibility_name(TTR("Script ID"));
+	row.id->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	marker_manager_grid->add_child(row.id);
+	row.type = memnew(OptionButton);
+	row.type->set_accessibility_name(TTR("Type"));
+	row.type->add_item(TTR("Single Point"));
+	row.type->add_item(TTR("Marker Window"));
+	row.type->select(p_preset.window ? 1 : 0);
+	marker_manager_grid->add_child(row.type);
+	row.color = memnew(ColorPickerButton);
+	row.color->set_pick_color(p_preset.color);
+	row.color->set_edit_alpha(false);
+	row.color->set_accessibility_name(TTR("Default Color"));
+	marker_manager_grid->add_child(row.color);
+	row.remove = memnew(Button(TTR("Delete")));
+	row.remove->set_tooltip_text(TTR("Remove this marker from the preset list."));
+	row.remove->connect(SceneStringName(pressed), callable_mp(this, &AnimationWorkbenchEditorPlugin::_remove_marker_preset_row).bind(row.label));
+	marker_manager_grid->add_child(row.remove);
+	marker_preset_rows.push_back(row);
+}
+
+void AnimationWorkbenchEditorPlugin::_remove_marker_preset_row(LineEdit *p_label) {
+	for (int index = 0; index < marker_preset_rows.size(); index++) {
+		const MarkerPresetRow &row = marker_preset_rows[index];
+		if (row.label != p_label) {
+			continue;
+		}
+		Control *cells[] = { row.label, row.id, row.type, row.color, row.remove };
+		for (Control *cell : cells) {
+			marker_manager_grid->remove_child(cell);
+			cell->queue_free();
+		}
+		marker_preset_rows.remove_at(index);
+		return;
+	}
+}
+
+void AnimationWorkbenchEditorPlugin::_save_marker_presets() {
+	HashSet<StringName> ids;
+	Vector<MarkerPreset> presets;
+	Array entries;
+	for (const MarkerPresetRow &row : marker_preset_rows) {
+		const String label = row.label->get_text().strip_edges();
+		const String id = row.id->get_text().strip_edges();
+		if (label.is_empty() || id.is_empty()) {
+			marker_manager_error->set_text(TTR("Enter a name and a script ID for every marker."));
+			(label.is_empty() ? row.label : row.id)->grab_focus();
+			return;
+		}
+		if (ids.has(id)) {
+			marker_manager_error->set_text(vformat(TTR("This script ID is already in use: %s"), id));
+			row.id->grab_focus();
+			return;
+		}
+		ids.insert(id);
+		const Color color = row.color->get_pick_color();
+		const bool window = row.type->get_selected() == 1;
+		presets.push_back({ id, label, color, window });
+		Dictionary entry;
+		entry["id"] = id;
+		entry["label"] = label;
+		entry["color"] = color;
+		entry["window"] = window;
+		entries.push_back(entry);
+	}
+	Ref<ConfigFile> config;
+	config.instantiate();
+	config->set_value("markers", "presets", entries);
+	Error error = config->save(WORKBENCH_MARKER_PRESETS_PATH);
+	// Check the final file as a safe-save rename can fail after the write.
+	if (error == OK && FileAccess::get_file_as_string(WORKBENCH_MARKER_PRESETS_PATH) != config->encode_to_text()) {
+		error = ERR_CANT_CREATE;
+	}
+	if (error != OK) {
+		marker_manager_error->set_text(vformat(TTR("Could not save marker presets: %s"), error_names[error]));
+		return;
+	}
+	marker_presets = std::move(presets);
+	_update_marker_labels();
+	marker_manager->hide();
+}
+
+void AnimationWorkbenchEditorPlugin::_show_marker_menu(const Vector2 &p_position, double p_time, const StringName &p_marker, bool p_window) {
+	const Ref<Animation> clip = get_current_animation();
+	if (clip.is_null()) {
+		return;
+	}
+	marker_menu_clip = current_clip;
+	marker_menu_target = p_marker;
+	marker_menu_window = p_window;
+	marker_menu_time = p_time;
+	marker_menu->clear();
+	const bool read_only = EditorNode::get_singleton()->is_resource_read_only(drafts[current_clip].source, true);
+	if (p_marker != StringName()) {
+		marker_menu->add_separator(timeline->get_marker_label(p_marker));
+		marker_menu->add_item(p_window ? TTR("Go to Window Start") : TTR("Go to Marker"), MARKER_GO_TO);
+		if (p_window) {
+			marker_menu->add_item(TTR("Go to Window End"), MARKER_WINDOW_END);
+		}
+		marker_menu->add_item(p_window ? TTR("Remove Window") : TTR("Remove Marker"), MARKER_REMOVE);
+		marker_menu->set_item_disabled(marker_menu->get_item_index(MARKER_REMOVE), read_only);
+	}
+	if (p_marker == StringName() && marker_presets.is_empty()) {
+		marker_menu->add_item(TTR("Marker Manager"), MARKER_MANAGE);
+	} else if (!marker_presets.is_empty() && (p_marker == StringName() || p_window)) {
+		marker_menu->add_separator(TTR("Add Marker"));
+		const PackedStringArray existing_windows = workbench_marker_window_ids(clip);
+		for (int index = 0; index < marker_presets.size(); index++) {
+			const MarkerPreset &preset = marker_presets[index];
+			const String label = preset.window ? vformat(TTR("%s (Window)"), preset.label) : (clip->has_marker(preset.id) ? vformat(TTR("Move %s Here"), preset.label) : preset.label);
+			marker_menu->add_item(label, MARKER_PRESET_BASE + index);
+			const int menu_index = marker_menu->get_item_count() - 1;
+			marker_menu->set_item_auto_translate_mode(menu_index, Node::AUTO_TRANSLATE_MODE_DISABLED);
+			marker_menu->set_item_tooltip(menu_index, preset.id);
+			marker_menu->set_item_disabled(menu_index, read_only || (preset.window ? existing_windows.has(preset.id) : workbench_marker_window_owner(clip, preset.id) != StringName()));
+		}
+	}
+	marker_menu->set_position(timeline->get_screen_position() + p_position);
+	marker_menu->reset_size();
+	marker_menu->popup();
+}
+
+void AnimationWorkbenchEditorPlugin::_marker_menu_pressed(int p_id) {
+	const Ref<Animation> clip = get_current_animation();
+	if (clip.is_null() || marker_menu_clip != current_clip) {
+		return;
+	}
+	if (p_id == MARKER_MANAGE) {
+		_show_marker_manager();
+	} else if (p_id >= MARKER_PRESET_BASE && p_id - MARKER_PRESET_BASE < marker_presets.size()) {
+		const MarkerPreset &preset = marker_presets[p_id - MARKER_PRESET_BASE];
+		if (!preset.window) {
+			if (workbench_marker_window_owner(clip, preset.id) == StringName()) {
+				_place_marker(preset.id, marker_menu_time);
+			}
+		} else if (timeline->has_selection()) {
+			_create_marker_window(preset.id, timeline->get_cut_start(), timeline->get_cut_end());
+		} else {
+			timeline->begin_marker_window(preset.id, marker_menu_time);
+			status->set_text(TTR("Click the window end on the marker lane. Press Esc or right-click to cancel."));
+		}
+	} else if (marker_menu_window) {
+		double start, end;
+		if (!workbench_marker_window_bounds(clip, marker_menu_target, start, end)) {
+			return;
+		}
+		if (p_id == MARKER_GO_TO || p_id == MARKER_WINDOW_END) {
+			seek(p_id == MARKER_GO_TO ? start : end);
+		} else if (p_id == MARKER_REMOVE && !EditorNode::get_singleton()->is_resource_read_only(drafts[current_clip].source, true)) {
+			Ref<Animation> edited = clip->duplicate(true);
+			edited->remove_marker(workbench_marker_window_edge(marker_menu_target, true));
+			edited->remove_marker(workbench_marker_window_edge(marker_menu_target, false));
+			PackedStringArray ids = workbench_marker_window_ids(clip);
+			ids.erase(marker_menu_target);
+			workbench_set_marker_window_ids(edited, ids);
+			_commit_clip_edit(edited, true);
+		}
+	} else if (clip->has_marker(marker_menu_target)) {
+		if (p_id == MARKER_GO_TO) {
+			seek(clip->get_marker_time(marker_menu_target));
+		} else if (p_id == MARKER_REMOVE && !EditorNode::get_singleton()->is_resource_read_only(drafts[current_clip].source, true)) {
+			Ref<Animation> edited = clip->duplicate(true);
+			edited->remove_marker(marker_menu_target);
+			_commit_clip_edit(edited, true);
+		}
+	}
+}
+
+void AnimationWorkbenchEditorPlugin::_create_marker_window(const StringName &p_id, double p_start, double p_end) {
+	const Ref<Animation> clip = get_current_animation();
+	if (clip.is_null() || EditorNode::get_singleton()->is_resource_read_only(drafts[current_clip].source, true)) {
+		return;
+	}
+	if (p_start < 0 || p_end > clip->get_length() || p_start >= p_end || Math::is_equal_approx(p_start, p_end)) {
+		status->set_text(TTR("The window end must be after its start and within the clip."));
+		return;
+	}
+	const StringName start = workbench_marker_window_edge(p_id, true);
+	const StringName end = workbench_marker_window_edge(p_id, false);
+	if (clip->has_marker(start) || clip->has_marker(end)) {
+		timeline->cancel_marker_window();
+		status->set_text(TTR("A marker already uses one of the window's endpoint IDs."));
+		return;
+	}
+	for (double time_at_edge : { p_start, p_end }) {
+		const StringName occupant = clip->get_marker_at_time(time_at_edge);
+		if (occupant != StringName()) {
+			status->set_text(vformat(TTR("A marker already exists here: %s"), timeline->get_marker_label(occupant)));
+			return;
+		}
+	}
+	Ref<Animation> edited = clip->duplicate(true);
+	Color color(1, 1, 1);
+	for (const MarkerPreset &preset : marker_presets) {
+		if (p_id == preset.id) {
+			color = preset.color;
+			break;
+		}
+	}
+	edited->add_marker(start, p_start);
+	edited->add_marker(end, p_end);
+	edited->set_marker_color(start, color);
+	edited->set_marker_color(end, color);
+	PackedStringArray ids = workbench_marker_window_ids(clip);
+	if (!ids.has(p_id)) {
+		ids.push_back(p_id);
+	}
+	workbench_set_marker_window_ids(edited, ids);
+	timeline->cancel_marker_window();
+	_commit_clip_edit(edited, true);
+	seek(p_end);
+}
+
+void AnimationWorkbenchEditorPlugin::_place_marker(const StringName &p_marker, double p_time) {
+	const Ref<Animation> clip = get_current_animation();
+	if (clip.is_null() || EditorNode::get_singleton()->is_resource_read_only(drafts[current_clip].source, true)) {
+		return;
+	}
+	const StringName occupant = clip->get_marker_at_time(p_time);
+	if (occupant == p_marker) {
+		return;
+	}
+	if (occupant != StringName()) {
+		status->set_text(vformat(TTR("A marker already exists here: %s"), timeline->get_marker_label(occupant)));
+		return;
+	}
+	const StringName window = workbench_marker_window_owner(clip, p_marker);
+	if (window != StringName()) {
+		const bool moving_start = p_marker == workbench_marker_window_edge(window, true);
+		const double other_time = clip->get_marker_time(workbench_marker_window_edge(window, !moving_start));
+		if (Math::is_equal_approx(p_time, other_time) || (moving_start ? p_time >= other_time : p_time <= other_time)) {
+			status->set_text(TTR("The window end must be after its start and within the clip."));
+			return;
+		}
+	}
+	Ref<Animation> edited = clip->duplicate(true);
+	Color color(1, 1, 1);
+	if (edited->has_marker(p_marker)) {
+		color = edited->get_marker_color(p_marker);
+		edited->remove_marker(p_marker);
+	} else {
+		for (const MarkerPreset &preset : marker_presets) {
+			if (p_marker == preset.id) {
+				color = preset.color;
+				break;
+			}
+		}
+	}
+	edited->add_marker(p_marker, p_time);
+	edited->set_marker_color(p_marker, color);
+	_commit_clip_edit(edited, true);
+	seek(p_time);
 }
 
 void AnimationWorkbenchEditorPlugin::_sample(double p_time) {
@@ -2942,7 +3617,22 @@ static Dictionary workbench_delete_clip_range(const Ref<Animation> &p_source, do
 		}
 	}
 	PackedStringArray removed_markers;
+	PackedStringArray window_ids = workbench_marker_window_ids(p_source);
+	HashSet<StringName> window_edges;
+	for (const String &id : window_ids) {
+		double start, end;
+		if (workbench_marker_window_bounds(p_source, id, start, end)) {
+			for (bool is_start : { true, false }) {
+				const StringName edge = workbench_marker_window_edge(id, is_start);
+				window_edges.insert(edge);
+				clip->remove_marker(edge);
+			}
+		}
+	}
 	for (const String &marker : p_source->get_marker_names()) {
+		if (window_edges.has(marker)) {
+			continue;
+		}
 		const double t = p_source->get_marker_time(marker);
 		if (t < first_boundary) {
 			continue;
@@ -2955,6 +3645,38 @@ static Dictionary workbench_delete_clip_range(const Ref<Animation> &p_source, do
 		} else {
 			removed_markers.push_back(marker);
 		}
+	}
+	const auto remap_window_time = [&](double p_time) {
+		return CLAMP(p_time <= p_first ? p_time : MAX(p_first, p_time - removed), 0.0, clip->get_length());
+	};
+	PackedStringArray remaining_windows;
+	for (const String &id : window_ids) {
+		const StringName start_marker = workbench_marker_window_edge(id, true);
+		const StringName end_marker = workbench_marker_window_edge(id, false);
+		if (!window_edges.has(start_marker)) {
+			remaining_windows.push_back(id);
+			continue;
+		}
+		const double start = remap_window_time(p_source->get_marker_time(start_marker));
+		const double end = remap_window_time(p_source->get_marker_time(end_marker));
+		if (Math::is_equal_approx(start, end)) {
+			removed_markers.push_back(start_marker);
+			removed_markers.push_back(end_marker);
+			continue;
+		}
+		if (clip->get_marker_at_time(start) != StringName() || clip->get_marker_at_time(end) != StringName()) {
+			result["error"] = ERR_ALREADY_EXISTS;
+			result["message"] = TTR("The cut would put a marker window endpoint on another marker.");
+			return result;
+		}
+		clip->add_marker(start_marker, start);
+		clip->add_marker(end_marker, end);
+		clip->set_marker_color(start_marker, p_source->get_marker_color(start_marker));
+		clip->set_marker_color(end_marker, p_source->get_marker_color(end_marker));
+		remaining_windows.push_back(id);
+	}
+	if (!window_ids.is_empty()) {
+		workbench_set_marker_window_ids(clip, remaining_windows);
 	}
 	result["error"] = OK;
 	result["message"] = String();
@@ -2979,28 +3701,53 @@ Error AnimationWorkbenchEditorPlugin::_delete_range(double p_first, double p_las
 		status->set_text(last_error);
 		return error;
 	}
+	_commit_clip_edit(result["animation"]);
+	return OK;
+}
+
+void AnimationWorkbenchEditorPlugin::_commit_clip_edit(const Ref<Animation> &p_clip, bool p_marker_only) {
 	Draft &draft = drafts[current_clip];
 	if (draft.saved > draft.cursor) {
 		draft.saved = -1;
 	}
 	draft.states.resize(draft.cursor + 1);
-	draft.states.push_back(result["animation"]);
+	draft.states.push_back({ p_clip, p_marker_only });
 	draft.cursor++;
-	_render_draft();
-	return OK;
+	if (p_marker_only) {
+		_refresh_marker_edit();
+	} else {
+		_render_draft();
+	}
+}
+
+void AnimationWorkbenchEditorPlugin::_refresh_marker_edit() {
+	timeline->set_markers(get_current_animation());
+	status->set_text(String());
+	_update_draft_controls();
 }
 
 void AnimationWorkbenchEditorPlugin::undo_edit() {
 	if (drafts.has(current_clip) && drafts[current_clip].cursor > 0) {
-		drafts[current_clip].cursor--;
-		_render_draft();
+		Draft &draft = drafts[current_clip];
+		const bool marker_only = draft.states[draft.cursor].marker_only;
+		draft.cursor--;
+		if (marker_only) {
+			_refresh_marker_edit();
+		} else {
+			_render_draft();
+		}
 	}
 }
 
 void AnimationWorkbenchEditorPlugin::redo_edit() {
 	if (drafts.has(current_clip) && drafts[current_clip].cursor + 1 < drafts[current_clip].states.size()) {
-		drafts[current_clip].cursor++;
-		_render_draft();
+		Draft &draft = drafts[current_clip];
+		draft.cursor++;
+		if (draft.states[draft.cursor].marker_only) {
+			_refresh_marker_edit();
+		} else {
+			_render_draft();
+		}
 	}
 }
 
@@ -3024,6 +3771,7 @@ Error AnimationWorkbenchEditorPlugin::_save_draft(Draft &p_draft) {
 	Ref<Animation> before = p_draft.source->duplicate(true);
 	p_draft.writing = true;
 	p_draft.source->copy_from(p_draft.current());
+	workbench_set_marker_window_ids(p_draft.source, workbench_marker_window_ids(p_draft.current()));
 	Error error;
 	if (!p_draft.source->is_built_in()) {
 		error = ResourceSaver::save(p_draft.source);
@@ -3044,6 +3792,7 @@ Error AnimationWorkbenchEditorPlugin::_save_draft(Draft &p_draft) {
 	}
 	if (error != OK) {
 		p_draft.source->copy_from(before);
+		workbench_set_marker_window_ids(p_draft.source, workbench_marker_window_ids(before));
 		p_draft.writing = false;
 		last_error = vformat(TTR("Animation save failed: %s"), error_names[error]);
 		status->set_text(last_error);
@@ -3063,7 +3812,7 @@ Error AnimationWorkbenchEditorPlugin::save_animation() {
 	Error error = _save_draft(drafts[current_clip]);
 	saving = false;
 	if (error == OK) {
-		_render_draft();
+		_update_draft_controls();
 		status->set_text(TTR("Current clip saved."));
 	}
 	return error;
@@ -3164,7 +3913,7 @@ void AnimationWorkbenchEditorPlugin::_refresh_source(ObjectID p_clip) {
 		return;
 	}
 	draft.states.clear();
-	draft.states.push_back(draft.source->duplicate(true));
+	draft.states.push_back({ draft.source->duplicate(true) });
 	draft.cursor = draft.saved = 0;
 	if (current_clip == p_clip && model) {
 		_render_draft();
@@ -3265,7 +4014,7 @@ void AnimationWorkbenchEditorPlugin::_save_as_file(const String &p_path) {
 	clip->set_path(p_path, true);
 	Draft &old = drafts[current_clip];
 	old.states.clear();
-	old.states.push_back(old.source->duplicate(true));
+	old.states.push_back({ old.source->duplicate(true) });
 	old.cursor = old.saved = 0;
 	_after_catalog_edit(join_animation_name(library_name, animation_name));
 }
@@ -3306,7 +4055,7 @@ void AnimationWorkbenchEditorPlugin::_navigation_discard(const String &p_action)
 		Draft &draft = entry.value;
 		if (draft.dirty() && _owns_clip(document, draft.source)) {
 			draft.states.clear();
-			draft.states.push_back(draft.source->duplicate(true));
+			draft.states.push_back({ draft.source->duplicate(true) });
 			draft.cursor = draft.saved = 0;
 		}
 	}
@@ -3366,6 +4115,7 @@ void AnimationWorkbenchEditorPlugin::_notification(int p_what) {
 		Editor3DNavigation::configure_controller(preview_navigation);
 		_update_model_picker_icon();
 		set_name("AnimationWorkbench");
+		_load_marker_presets();
 
 		connect("scene_closed", callable_mp(this, &AnimationWorkbenchEditorPlugin::_prune_scene_drafts).unbind(1), CONNECT_DEFERRED);
 		get_tree()->connect("node_removed", callable_mp(this, &AnimationWorkbenchEditorPlugin::_node_removed));
@@ -3757,13 +4507,7 @@ Error AnimationWorkbenchEditorPlugin::set_loop_mode(int p_mode) {
 	}
 	Ref<Animation> clip = draft.current()->duplicate(true);
 	clip->set_loop_mode(Animation::LoopMode(p_mode));
-	if (draft.saved > draft.cursor) {
-		draft.saved = -1;
-	}
-	draft.states.resize(draft.cursor + 1);
-	draft.states.push_back(clip);
-	draft.cursor++;
-	_render_draft();
+	_commit_clip_edit(clip);
 	return OK;
 }
 
