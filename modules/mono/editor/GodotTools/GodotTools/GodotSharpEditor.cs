@@ -444,6 +444,9 @@ namespace GodotTools
 
                 if (msbuildProject.HasUnsavedChanges)
                 {
+                    string projectDir = Path.GetDirectoryName(GodotSharpDirs.ProjectCsProjPath)!;
+                    ProjectGenerator.ConfigureLocalNuGetSourceIfNeeded(projectDir, GodotSharpDirs.DataEditorToolsDir);
+
                     // Save a copy of the project before replacing it
                     FileUtils.SaveBackupCopy(GodotSharpDirs.ProjectCsProjPath);
 

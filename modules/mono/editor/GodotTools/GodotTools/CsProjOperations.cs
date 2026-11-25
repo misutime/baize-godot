@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using GodotTools.Internals;
 using GodotTools.ProjectEditor;
 
 namespace GodotTools
@@ -10,7 +11,7 @@ namespace GodotTools
         {
             try
             {
-                return ProjectGenerator.GenAndSaveGameProject(dir, name);
+                return ProjectGenerator.GenAndSaveGameProject(dir, name, GodotSharpDirs.DataEditorToolsDir);
             }
             catch (Exception e)
             {

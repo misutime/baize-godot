@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build, verify, and package the native Windows x86_64 Godot editor."""
+"""Build and verify the Windows x86_64 Godot editor, optionally with .NET."""
 
 import argparse
 import datetime
@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -16,6 +17,9 @@ OUTPUT = ROOT / "bin" / "misu"
 EXECUTABLE = "godot.windows.editor.x86_64.exe"
 RUNTIME_FILES = (EXECUTABLE, "godot.windows.editor.x86_64.console.exe", "D3D12Core.dll", "d3d12SDKLayers.dll")
 MANIFEST = OUTPUT / "editor-build.json"
+DOTNET_EXECUTABLE = "godot.windows.editor.x86_64.mono.exe"
+DOTNET_CONSOLE = "godot.windows.editor.x86_64.mono.console.exe"
+DOTNET_PACKAGES = ("Godot.NET.Sdk", "GodotSharp", "GodotSharpEditor", "Godot.SourceGenerators")
 
 SMOKE_SCRIPT = """extends SceneTree
 
@@ -23,8 +27,9 @@ func _initialize() -> void:
     call_deferred("_verify")
 
 func _verify() -> void:
-    if not ClassDB.class_exists("GDScript") or ClassDB.class_exists("CSharpScript"):
-        push_error("Expected GDScript support without the Mono module.")
+    var expect_csharp := "dotnet" in OS.get_cmdline_user_args()
+    if not ClassDB.class_exists("GDScript") or ClassDB.class_exists("CSharpScript") != expect_csharp:
+        push_error("Script languages do not match the requested editor build.")
         quit(1)
         return
     var node := Node3D.new()
@@ -42,7 +47,10 @@ func _verify() -> void:
     if instance.answer() != 42:
         quit(1)
         return
-    print("MISU_NATIVE_SMOKE_OK: GDScript, Node3D, runtime compilation; no CSharpScript")
+    if expect_csharp:
+        print("MISU_DOTNET_SMOKE_OK: GDScript execution and CSharpScript registration")
+    else:
+        print("MISU_NATIVE_SMOKE_OK: GDScript, Node3D, runtime compilation; no CSharpScript")
     quit(0)
 """
 
@@ -69,12 +77,14 @@ def source_state() -> str:
     return checksum.hexdigest()
 
 
-def run_logged(command: list[str], log: Path) -> None:
+def run_logged(command: list[str], log: Path, version_status: str | None = None) -> None:
     log.parent.mkdir(parents=True, exist_ok=True)
     print(f"Running: {subprocess.list2cmdline(command)}", flush=True)
     print(f"Log: {log}", flush=True)
     environment = os.environ.copy()
     environment.update(PYTHONUTF8="1", PYTHONUNBUFFERED="1", VSLANG="1033")
+    if version_status is not None:
+        environment["GODOT_VERSION_STATUS"] = version_status
     with log.open("w", encoding="utf-8", newline="\n") as stream:
         with subprocess.Popen(
             command,
@@ -120,9 +130,47 @@ def check_dependencies() -> Path:
     return deps
 
 
-def build(jobs: int) -> None:
+def build_dotnet_assemblies(console: Path, logs: Path, stamp: str, version_status: str) -> str:
+    run_logged(
+        [str(console), "--headless", "--generate-mono-glue", "modules/mono/glue"],
+        logs / f"dotnet-glue-{stamp}.log",
+    )
+    run_logged(
+        [
+            sys.executable,
+            "modules/mono/build_scripts/build_assemblies.py",
+            "--godot-output-dir",
+            "bin",
+            "--godot-platform=windows",
+        ],
+        logs / f"dotnet-assemblies-{stamp}.log",
+        version_status,
+    )
+    properties = ET.parse(ROOT / "modules" / "mono" / "SdkPackageVersions.props")
+    package_version = properties.findtext("./PropertyGroup/PackageVersion_Godot_NET_Sdk")
+    if package_version is None or not package_version.endswith(f"-{version_status}"):
+        raise RuntimeError("The generated Godot .NET SDK version does not match this build.")
+    feed = ROOT / "bin" / "GodotSharp" / "Tools" / "nupkgs"
+    for package_id in DOTNET_PACKAGES:
+        if not (feed / f"{package_id}.{package_version}.nupkg").is_file():
+            raise RuntimeError(f"Missing local NuGet package: {package_id} {package_version} in {feed}")
+    return package_version
+
+
+def build(jobs: int, dotnet: bool = False) -> None:
     check_dependencies()
+    if dotnet:
+        try:
+            sdk = subprocess.check_output(["dotnet", "--version"], cwd=ROOT / "modules" / "mono", text=True).strip()
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise RuntimeError("Install the .NET SDK required by modules/mono/global.json.") from error
+        print(f".NET SDK: {sdk}", flush=True)
     initial_state = source_state()
+    version_status = f"misu.{initial_state[:16]}.local" if dotnet else None
+    executable = ROOT / "bin" / (DOTNET_EXECUTABLE if dotnet else EXECUTABLE)
+    runtime_files = (DOTNET_EXECUTABLE, DOTNET_CONSOLE, *RUNTIME_FILES[2:]) if dotnet else RUNTIME_FILES
+    log_prefix = "dotnet-" if dotnet else ""
+    logs = OUTPUT / "logs"
     command = [
         sys.executable,
         "-m",
@@ -130,7 +178,7 @@ def build(jobs: int) -> None:
         "platform=windows",
         "target=editor",
         "arch=x86_64",
-        "module_mono_enabled=no",
+        f"module_mono_enabled={'yes' if dotnet else 'no'}",
         "module_gdscript_enabled=yes",
         "d3d12=yes",
         "accesskit=yes",
@@ -138,28 +186,29 @@ def build(jobs: int) -> None:
         f"-j{jobs}",
     ]
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    run_logged(command, OUTPUT / "logs" / f"editor-{stamp}.log")
+    run_logged(command, logs / f"{log_prefix}editor-{stamp}.log")
 
     enabled = (ROOT / "modules" / "modules_enabled.gen.h").read_text(encoding="utf-8")
-    if "#define MODULE_GDSCRIPT_ENABLED" not in enabled or "#define MODULE_MONO_ENABLED" in enabled:
-        raise RuntimeError("Generated module configuration does not match the native GDScript build.")
-    for name in RUNTIME_FILES:
+    if "#define MODULE_GDSCRIPT_ENABLED" not in enabled or ("#define MODULE_MONO_ENABLED" in enabled) != dotnet:
+        raise RuntimeError("Generated module configuration does not match the requested editor build.")
+    for name in runtime_files:
         if not (ROOT / "bin" / name).is_file():
             raise RuntimeError(f"Build did not produce the expected runtime file: {name}")
-    version = subprocess.check_output(
-        [str(ROOT / "bin" / EXECUTABLE), "--headless", "--version"], cwd=ROOT, encoding="utf-8"
-    ).strip()
-    smoke = OUTPUT / "smoke"
+    package_version = None
+    if version_status is not None:
+        package_version = build_dotnet_assemblies(ROOT / "bin" / DOTNET_CONSOLE, logs, stamp, version_status)
+    version = subprocess.check_output([str(executable), "--headless", "--version"], cwd=ROOT, encoding="utf-8").strip()
+    smoke = OUTPUT / f"{log_prefix}smoke"
     smoke.mkdir(parents=True, exist_ok=True)
     (smoke / "project.godot").write_text(
-        'config_version=5\n[application]\nconfig/name="Native build smoke"\n', encoding="utf-8", newline="\n"
+        'config_version=5\n[application]\nconfig/name="Editor build smoke"\n', encoding="utf-8", newline="\n"
     )
     script = smoke / "native_smoke.gd"
     script.write_text(SMOKE_SCRIPT, encoding="utf-8", newline="\n")
-    run_logged(
-        [str(ROOT / "bin" / EXECUTABLE), "--headless", "--path", str(smoke), "--script", str(script)],
-        OUTPUT / "logs" / f"smoke-{stamp}.log",
-    )
+    smoke_command = [str(executable), "--headless", "--path", str(smoke), "--script", str(script)]
+    if dotnet:
+        smoke_command.extend(("--", "dotnet"))
+    run_logged(smoke_command, logs / f"{log_prefix}smoke-{stamp}.log")
     if source_state() != initial_state:
         raise RuntimeError("Source files changed during the build; rerun to verify a consistent source tree.")
     manifest = {
@@ -169,11 +218,17 @@ def build(jobs: int) -> None:
         "engine_version": version,
         "built_at_utc": stamp,
         "command": command,
-        "runtime_sha256": {name: digest(ROOT / "bin" / name) for name in RUNTIME_FILES},
-        "validation": "GDScript execution, Node3D transforms, runtime script compilation; no CSharpScript",
+        "runtime_sha256": {name: digest(ROOT / "bin" / name) for name in runtime_files},
+        "validation": "GDScript execution, Node3D transforms, runtime script compilation",
     }
-    MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
-    print(f"Verified editor: {version}", flush=True)
+    if dotnet:
+        manifest["nuget_version"] = package_version
+        manifest["validation"] += "; CSharpScript registered"
+    else:
+        manifest["validation"] += "; no CSharpScript"
+    manifest_path = MANIFEST.with_name(f"{log_prefix}{MANIFEST.name}")
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    print(f"Verified editor: {version}\nRun: {executable}", flush=True)
 
 
 def package() -> Path:
@@ -220,12 +275,15 @@ def positive_jobs(value: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", nargs="?", choices=("build", "package", "all"), default="all")
+    parser.add_argument("action", nargs="?", choices=("build", "package", "all"), default="build")
+    parser.add_argument("--dotnet", action="store_true", help="Build the .NET editor and local NuGet packages")
     parser.add_argument("--jobs", type=positive_jobs, default=min(os.cpu_count() or 1, 16))
     args = parser.parse_args()
+    if args.dotnet and args.action != "build":
+        parser.error("--dotnet is supported by the build action")
     try:
         if args.action in ("build", "all"):
-            build(args.jobs)
+            build(args.jobs, args.dotnet)
         if args.action in ("package", "all"):
             package()
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:

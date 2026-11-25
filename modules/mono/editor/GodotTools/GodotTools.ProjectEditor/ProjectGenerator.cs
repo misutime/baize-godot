@@ -1,10 +1,13 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
+using System.Xml.Linq;
 using Microsoft.Build.Construction;
 using Microsoft.Build.Evaluation;
 using GodotTools.Shared;
+using NuGet.Configuration;
 
 namespace GodotTools.ProjectEditor
 {
@@ -41,7 +44,7 @@ namespace GodotTools.ProjectEditor
             return root;
         }
 
-        public static string GenAndSaveGameProject(string dir, string name)
+        public static string GenAndSaveGameProject(string dir, string name, string editorToolsDir)
         {
             if (name.Length == 0)
                 throw new ArgumentException("Project name is empty.", nameof(name));
@@ -49,11 +52,103 @@ namespace GodotTools.ProjectEditor
             string path = Path.Combine(dir, name + ".csproj");
 
             var root = GenGameProject(name);
+            ConfigureLocalNuGetSourceIfNeeded(dir, editorToolsDir);
 
             // Save (without BOM)
             root.Save(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 
             return Guid.NewGuid().ToString().ToUpperInvariant();
+        }
+
+        public static void ConfigureLocalNuGetSourceIfNeeded(string projectDir, string editorToolsDir)
+        {
+            string version = GeneratedGodotNupkgsVersions.GodotNETSdk;
+            if (!version.Contains("-misu.", StringComparison.Ordinal))
+                return;
+
+            const string sourceKey = "Baize Godot Local";
+            string localFeed = Path.Combine(editorToolsDir, "nupkgs");
+            string[] packageIds = ["Godot.NET.Sdk", "GodotSharp", "GodotSharpEditor", "Godot.SourceGenerators"];
+            foreach (string packageId in packageIds)
+            {
+                string package = Path.Combine(localFeed, $"{packageId}.{version}.nupkg");
+                if (!File.Exists(package))
+                    throw new FileNotFoundException($"The local Godot NuGet package is missing: {package}", package);
+            }
+
+            string configPath = Directory.EnumerateFiles(projectDir)
+                .FirstOrDefault(path => Path.GetFileName(path).Equals("NuGet.Config", StringComparison.OrdinalIgnoreCase))
+                ?? Path.Combine(projectDir, "NuGet.Config");
+            var config = File.Exists(configPath) ? XDocument.Load(configPath) : new XDocument(new XElement("configuration"));
+            var configuration = config.Root;
+            if (configuration?.Name != "configuration")
+                throw new InvalidDataException($"Invalid NuGet configuration: {configPath}");
+            var original = new XDocument(config);
+
+            var settings = Settings.LoadDefaultSettings(projectDir);
+            var mappings = configuration.Element("packageSourceMapping");
+            if (mappings == null)
+            {
+                mappings = new XElement("packageSourceMapping");
+                configuration.Add(mappings);
+            }
+
+            if (!PackageSourceMapping.GetPackageSourceMapping(settings).IsEnabled)
+            {
+                // Enabling package source mapping must preserve access to inherited sources for other dependencies.
+                foreach (var source in new PackageSourceProvider(settings).LoadPackageSources())
+                {
+                    if (source.IsEnabled && !source.Name.Equals(sourceKey, StringComparison.OrdinalIgnoreCase))
+                        mappings.Add(new XElement("packageSource", new XAttribute("key", source.Name),
+                            new XElement("package", new XAttribute("pattern", "*"))));
+                }
+            }
+
+            var localMapping = mappings.Elements("packageSource")
+                .FirstOrDefault(element => string.Equals((string?)element.Attribute("key"), sourceKey, StringComparison.OrdinalIgnoreCase));
+            if (localMapping == null)
+            {
+                localMapping = new XElement("packageSource", new XAttribute("key", sourceKey));
+                mappings.Add(localMapping);
+            }
+
+            foreach (string packageId in packageIds)
+            {
+                if (!localMapping.Elements("package").Any(element =>
+                    string.Equals((string?)element.Attribute("pattern"), packageId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    localMapping.Add(new XElement("package", new XAttribute("pattern", packageId)));
+                }
+            }
+
+            var sources = configuration.Element("packageSources");
+            if (sources == null)
+            {
+                sources = new XElement("packageSources");
+                mappings.AddBeforeSelf(sources);
+            }
+
+            var localSource = sources.Elements("add")
+                .FirstOrDefault(element => string.Equals((string?)element.Attribute("key"), sourceKey, StringComparison.OrdinalIgnoreCase));
+            if (localSource == null)
+            {
+                localSource = new XElement("add", new XAttribute("key", sourceKey));
+                sources.Add(localSource);
+            }
+            localSource.SetAttributeValue("value", Path.GetRelativePath(projectDir, localFeed));
+            if (XNode.DeepEquals(original, config))
+                return;
+
+            string temporaryPath = Path.Combine(projectDir, $"{Guid.NewGuid():N}.nuget.tmp");
+            try
+            {
+                config.Save(temporaryPath);
+                File.Move(temporaryPath, configPath, overwrite: true);
+            }
+            finally
+            {
+                File.Delete(temporaryPath);
+            }
         }
     }
 }
