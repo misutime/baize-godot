@@ -37,6 +37,9 @@ namespace GodotTools
         [UsedImplicitly]
         public void RestartTimer()
         {
+            if (_watchTimer?.IsInsideTree() != true)
+                return;
+
             _watchTimer.Stop();
             _watchTimer.Start();
         }
