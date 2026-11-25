@@ -192,6 +192,10 @@ void AnimationNodeStateMachineTransition::_bind_methods() {
 }
 
 AnimationNodeStateMachineTransition::AnimationNodeStateMachineTransition() {
+#ifdef TOOLS_ENABLED
+	editor_set_section_unfold("Switch", true, true);
+	editor_set_section_unfold("Advance", true, true);
+#endif
 }
 
 ////////////////////////////////////////////////////////

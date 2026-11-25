@@ -2104,7 +2104,6 @@ AnimationNodeStateMachineEditor::AnimationNodeStateMachineEditor() {
 	auto_advance->set_theme_type_variation(SceneStringName(FlatButton));
 	auto_advance->set_tooltip_text(TTR("New Transitions Should Auto Advance"));
 	auto_advance->set_toggle_mode(true);
-	auto_advance->set_pressed(true);
 	transition_tools_hb->add_child(auto_advance);
 
 	top_hb->add_spacer();
