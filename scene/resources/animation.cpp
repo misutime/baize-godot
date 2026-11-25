@@ -892,6 +892,9 @@ void Animation::_get_property_list(List<PropertyInfo> *p_list) const {
 }
 
 void Animation::reset_state() {
+	marker_names.clear();
+	marker_times.clear();
+	marker_colors.clear();
 	clear();
 }
 
