@@ -1,11 +1,12 @@
 """Functions used to generate source files during build time"""
 
+import json
 import os
 
 import methods
 
 
-def parse_template(inherits, source, delimiter):
+def parse_template(inherits, source, delimiter, translations=None):
     script_template = {
         "inherits": inherits,
         "name": "",
@@ -25,8 +26,15 @@ def parse_template(inherits, source, delimiter):
                 for m in meta:
                     if line.startswith(m):
                         strip_length = len(m) + 1
-                        script_template[m] = line[strip_length:].strip()
+                        value = line[strip_length:].strip()
+                        if translations and m in ("name", "description"):
+                            value = translations.get(value, value)
+                        script_template[m] = value
             else:
+                if translations and line.lstrip().startswith("// "):
+                    comment = line.lstrip()[3:].rstrip("\r\n")
+                    if comment in translations:
+                        line = line.replace(comment, translations[comment], 1)
                 script_template["script"] += line
         if script_template["space-indent"] != "":
             indent = " " * int(script_template["space-indent"])
@@ -36,11 +44,12 @@ def parse_template(inherits, source, delimiter):
         script_template["script"] = (
             script_template["script"].replace('"', '\\"').lstrip().replace("\n", "\\n").replace("\t", "_TS_")
         )
+        text_constructor = "String::utf8" if translations else "String"
         return (
             f'{{ String("{script_template["inherits"]}"), '
-            + f'String("{script_template["name"]}"), '
-            + f'String("{script_template["description"]}"), '
-            + f'String("{script_template["script"]}") }},'
+            + f'{text_constructor}("{script_template["name"]}"), '
+            + f'{text_constructor}("{script_template["description"]}"), '
+            + f'{text_constructor}("{script_template["script"]}") }},'
         )
 
 
@@ -52,11 +61,16 @@ def make_templates(target, source, env):
             delimiter = "//"
 
     parsed_templates = []
+    translations = None
+    if source and str(source[-1]).endswith(".json"):
+        with open(str(source[-1]), encoding="utf-8") as catalog:
+            translations = json.load(catalog)["templates"]
+        source = source[:-1]
 
     for filepath in source:
         filepath = str(filepath)
         node_name = os.path.basename(os.path.dirname(filepath))
-        parsed_templates.append(parse_template(node_name, filepath, delimiter))
+        parsed_templates.append(parse_template(node_name, filepath, delimiter, translations))
 
     parsed_template_string = "\n\t".join(parsed_templates)
 

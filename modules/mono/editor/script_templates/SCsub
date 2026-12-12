@@ -3,6 +3,12 @@ from misc.utility.scons_hints import *
 
 Import("env")
 
+import os
+
 import editor.template_builders as build_template_cs
 
-env.CommandNoCache("templates.gen.h", Glob("*/*.cs"), env.Run(build_template_cs.make_templates))
+sources = Glob("*/*.cs")
+if os.environ.get("BAIZE_CSHARP_DOC_LOCALE") == "zh_Hans":
+    sources.append(env.File("#misc/misu/dotnet_docs/strings.zh_Hans.json"))
+
+env.CommandNoCache("templates.gen.h", sources, env.Run(build_template_cs.make_templates))

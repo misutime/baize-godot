@@ -1,4 +1,12 @@
 <Project>
+  <ItemGroup Condition=" '$(MSBuildProjectName)' == 'Godot.SourceGenerators' And '$(BAIZE_CSHARP_LOCALIZED_SOURCES)' != '' ">
+    <Compile Remove="Common.cs" />
+    <Compile Include="$(BAIZE_CSHARP_LOCALIZED_SOURCES)/Common.cs" Link="Common.cs" />
+  </ItemGroup>
+  <ItemGroup Condition=" '$(MSBuildProjectName)' == 'GodotSharp' And '$(BAIZE_CSHARP_LOCALIZED_SOURCES)' != '' ">
+    <Compile Remove="Core/StringExtensions.cs" />
+    <Compile Include="$(BAIZE_CSHARP_LOCALIZED_SOURCES)/StringExtensions.cs" Link="Core/StringExtensions.cs" />
+  </ItemGroup>
   <PropertyGroup>
     <_HasNuGetPackage Condition=" '$(_HasNuGetPackage)' == '' And '$(PackageId)' != '' And '$(GeneratePackageOnBuild.ToLower())' == 'true' ">true</_HasNuGetPackage>
     <_HasNuGetPackage Condition=" '$(_HasNuGetPackage)' == '' ">false</_HasNuGetPackage>
@@ -10,9 +18,11 @@
     <PropertyGroup>
       <GodotSourceRootPath>$(MSBuildThisFileDirectory)\..\..\</GodotSourceRootPath>
       <GodotOutputDataDir>$(GodotSourceRootPath)\bin\GodotSharp\</GodotOutputDataDir>
+      <_LocalNuGetOutputDir Condition=" '$(BAIZE_CSHARP_NUGET_OUTPUT)' != '' ">$(BAIZE_CSHARP_NUGET_OUTPUT)</_LocalNuGetOutputDir>
+      <_LocalNuGetOutputDir Condition=" '$(_LocalNuGetOutputDir)' == '' ">$(GodotOutputDataDir)Tools\nupkgs</_LocalNuGetOutputDir>
     </PropertyGroup>
-    <Copy SourceFiles="$(PackageOutputPath)$(PackageId).$(PackageVersion).nupkg" DestinationFolder="$(GodotOutputDataDir)Tools\nupkgs\" />
-    <Copy Condition=" '$(_HasSymbolsNuGetPackage)' == 'true' " SourceFiles="$(PackageOutputPath)$(PackageId).$(PackageVersion).snupkg" DestinationFolder="$(GodotOutputDataDir)Tools\nupkgs\" />
+    <Copy SourceFiles="$(PackageOutputPath)$(PackageId).$(PackageVersion).nupkg" DestinationFolder="$(_LocalNuGetOutputDir)" />
+    <Copy Condition=" '$(_HasSymbolsNuGetPackage)' == 'true' " SourceFiles="$(PackageOutputPath)$(PackageId).$(PackageVersion).snupkg" DestinationFolder="$(_LocalNuGetOutputDir)" />
   </Target>
   <Target Name="PushNuGetPackagesToLocalSource" BeforeTargets="Pack"
     Condition=" '$(_HasNuGetPackage)' == 'true' And '$(PushNuGetToLocalSource)' != '' ">

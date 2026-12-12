@@ -15,6 +15,10 @@ namespace GodotTools.ProjectEditor
     {
         public static string GodotSdkAttrValue => $"Godot.NET.Sdk/{GeneratedGodotNupkgsVersions.GodotNETSdk}";
 
+        private static bool UsesWorkspaceCache(string version) =>
+            version.Contains("-misu.zh-hans.", StringComparison.Ordinal) ||
+            version.Contains("-misu.en.", StringComparison.Ordinal);
+
         public static string GodotMinimumRequiredTfm => "net10.0";
 
         public static ProjectRootElement GenGameProject(string name)
@@ -136,6 +140,24 @@ namespace GodotTools.ProjectEditor
                 sources.Add(localSource);
             }
             localSource.SetAttributeValue("value", Path.GetRelativePath(projectDir, localFeed));
+            if (UsesWorkspaceCache(version))
+            {
+                string cache = Path.GetFullPath(Path.Combine(editorToolsDir, "..", "..", "misu", "nuget-cache"));
+                var options = configuration.Element("config");
+                if (options == null)
+                {
+                    options = new XElement("config");
+                    configuration.AddFirst(options);
+                }
+                var cacheOption = options.Elements("add").FirstOrDefault(element =>
+                    string.Equals((string?)element.Attribute("key"), "globalPackagesFolder", StringComparison.OrdinalIgnoreCase));
+                if (cacheOption == null)
+                {
+                    options.Add(new XElement("add", new XAttribute("key", "globalPackagesFolder"),
+                        new XAttribute("value", Path.GetRelativePath(projectDir, cache))));
+                }
+            }
+
             if (XNode.DeepEquals(original, config))
                 return;
 

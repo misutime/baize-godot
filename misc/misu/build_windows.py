@@ -6,11 +6,16 @@ import datetime
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+from tempfile import mkdtemp
+
+import dotnet_packages
+from dotnet_docs import localize
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "bin" / "misu"
@@ -19,7 +24,8 @@ RUNTIME_FILES = (EXECUTABLE, "godot.windows.editor.x86_64.console.exe", "D3D12Co
 MANIFEST = OUTPUT / "editor-build.json"
 DOTNET_EXECUTABLE = "godot.windows.editor.x86_64.mono.exe"
 DOTNET_CONSOLE = "godot.windows.editor.x86_64.mono.console.exe"
-DOTNET_PACKAGES = ("Godot.NET.Sdk", "GodotSharp", "GodotSharpEditor", "Godot.SourceGenerators")
+DOTNET_FEED = ROOT / "bin/GodotSharp/Tools/nupkgs"
+PACKAGE_LOCALES = {"zh_Hans": "zh-hans", "en": "en"}
 
 SMOKE_SCRIPT = """extends SceneTree
 
@@ -77,14 +83,14 @@ def source_state() -> str:
     return checksum.hexdigest()
 
 
-def run_logged(command: list[str], log: Path, version_status: str | None = None) -> None:
+def run_logged(command: list[str], log: Path, extra_environment: dict[str, str] | None = None) -> None:
     log.parent.mkdir(parents=True, exist_ok=True)
     print(f"Running: {subprocess.list2cmdline(command)}", flush=True)
     print(f"Log: {log}", flush=True)
     environment = os.environ.copy()
     environment.update(PYTHONUTF8="1", PYTHONUNBUFFERED="1", VSLANG="1033")
-    if version_status is not None:
-        environment["GODOT_VERSION_STATUS"] = version_status
+    if extra_environment:
+        environment.update(extra_environment)
     with log.open("w", encoding="utf-8", newline="\n") as stream:
         with subprocess.Popen(
             command,
@@ -130,11 +136,21 @@ def check_dependencies() -> Path:
     return deps
 
 
-def build_dotnet_assemblies(console: Path, logs: Path, stamp: str, version_status: str) -> str:
-    run_logged(
-        [str(console), "--headless", "--generate-mono-glue", "modules/mono/glue"],
-        logs / f"dotnet-glue-{stamp}.log",
-    )
+def build_dotnet_assemblies(
+    console: Path, logs: Path, stamp: str, version_status: str, doc_locale: str, feed: Path
+) -> tuple[str, Path | None]:
+    glue_command = [str(console), "--headless", "--generate-mono-glue", "modules/mono/glue"]
+    environment = {
+        "GODOT_VERSION_STATUS": version_status,
+        "BAIZE_CSHARP_LOCALIZED_SOURCES": "",
+        "BAIZE_CSHARP_NUGET_OUTPUT": str(feed),
+    }
+    if doc_locale == "zh_Hans":
+        glue_command[2:2] = ["--language", doc_locale]
+        environment["BAIZE_CSHARP_LOCALIZED_SOURCES"] = str(localize.prepare_sources(ROOT, OUTPUT))
+    run_logged(glue_command, logs / f"dotnet-glue-{stamp}.log")
+    if doc_locale == "zh_Hans":
+        localize.localize_generated_obsolete(ROOT)
     run_logged(
         [
             sys.executable,
@@ -144,21 +160,32 @@ def build_dotnet_assemblies(console: Path, logs: Path, stamp: str, version_statu
             "--godot-platform=windows",
         ],
         logs / f"dotnet-assemblies-{stamp}.log",
-        version_status,
+        environment,
     )
     properties = ET.parse(ROOT / "modules" / "mono" / "SdkPackageVersions.props")
     package_version = properties.findtext("./PropertyGroup/PackageVersion_Godot_NET_Sdk")
     if package_version is None or not package_version.endswith(f"-{version_status}"):
         raise RuntimeError("The generated Godot .NET SDK version does not match this build.")
-    feed = ROOT / "bin" / "GodotSharp" / "Tools" / "nupkgs"
-    for package_id in DOTNET_PACKAGES:
-        if not (feed / f"{package_id}.{package_version}.nupkg").is_file():
-            raise RuntimeError(f"Missing local NuGet package: {package_id} {package_version} in {feed}")
-    return package_version
+    report = localize.localize_build(ROOT, OUTPUT, feed, stamp, package_version) if doc_locale == "zh_Hans" else None
+    return package_version, report
 
 
-def build(jobs: int, dotnet: bool = False) -> None:
+def build(jobs: int, dotnet: bool = False, doc_locale: str | None = None) -> None:
     check_dependencies()
+    doc_locale = doc_locale or ("zh_Hans" if dotnet else "en")
+    staging = Path(mkdtemp(prefix="nuget-", dir=OUTPUT)) if dotnet else None
+    try:
+        build_editor(jobs, doc_locale, staging)
+    finally:
+        if staging is not None and staging.resolve().parent == OUTPUT.resolve():
+            try:
+                shutil.rmtree(staging)
+            except OSError as error:
+                print(f"Temporary NuGet build files remain in {staging}: {error}", file=sys.stderr)
+
+
+def build_editor(jobs: int, doc_locale: str, staging: Path | None) -> None:
+    dotnet = staging is not None
     if dotnet:
         try:
             sdk = subprocess.check_output(["dotnet", "--version"], cwd=ROOT / "modules" / "mono", text=True).strip()
@@ -166,7 +193,6 @@ def build(jobs: int, dotnet: bool = False) -> None:
             raise RuntimeError("Install the .NET SDK required by modules/mono/global.json.") from error
         print(f".NET SDK: {sdk}", flush=True)
     initial_state = source_state()
-    version_status = f"misu.{initial_state[:16]}.local" if dotnet else None
     executable = ROOT / "bin" / (DOTNET_EXECUTABLE if dotnet else EXECUTABLE)
     runtime_files = (DOTNET_EXECUTABLE, DOTNET_CONSOLE, *RUNTIME_FILES[2:]) if dotnet else RUNTIME_FILES
     log_prefix = "dotnet-" if dotnet else ""
@@ -186,7 +212,7 @@ def build(jobs: int, dotnet: bool = False) -> None:
         f"-j{jobs}",
     ]
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    run_logged(command, logs / f"{log_prefix}editor-{stamp}.log")
+    run_logged(command, logs / f"{log_prefix}editor-{stamp}.log", {"BAIZE_CSHARP_DOC_LOCALE": doc_locale})
 
     enabled = (ROOT / "modules" / "modules_enabled.gen.h").read_text(encoding="utf-8")
     if "#define MODULE_GDSCRIPT_ENABLED" not in enabled or ("#define MODULE_MONO_ENABLED" in enabled) != dotnet:
@@ -194,9 +220,13 @@ def build(jobs: int, dotnet: bool = False) -> None:
     for name in runtime_files:
         if not (ROOT / "bin" / name).is_file():
             raise RuntimeError(f"Build did not produce the expected runtime file: {name}")
-    package_version = None
-    if version_status is not None:
-        package_version = build_dotnet_assemblies(ROOT / "bin" / DOTNET_CONSOLE, logs, stamp, version_status)
+    if staging is not None:
+        staged_feed = staging / "packages"
+        version_status = f"misu.{PACKAGE_LOCALES[doc_locale]}.g{initial_state[:16]}.local"
+        package_version, doc_report = build_dotnet_assemblies(
+            ROOT / "bin" / DOTNET_CONSOLE, logs, stamp, version_status, doc_locale, staged_feed
+        )
+        packages = dotnet_packages.validate_packages(staged_feed, package_version)
     version = subprocess.check_output([str(executable), "--headless", "--version"], cwd=ROOT, encoding="utf-8").strip()
     smoke = OUTPUT / f"{log_prefix}smoke"
     smoke.mkdir(parents=True, exist_ok=True)
@@ -221,9 +251,15 @@ def build(jobs: int, dotnet: bool = False) -> None:
         "runtime_sha256": {name: digest(ROOT / "bin" / name) for name in runtime_files},
         "validation": "GDScript execution, Node3D transforms, runtime script compilation",
     }
-    if dotnet:
+    if staging is not None:
+        published = dotnet_packages.publish(DOTNET_FEED, package_version, packages)
         manifest["nuget_version"] = package_version
+        manifest["doc_locale"] = doc_locale
+        manifest["nuget_sha256"] = {package.name: digest(package) for package in published}
+        if doc_report:
+            manifest["doc_report"] = doc_report.relative_to(ROOT).as_posix()
         manifest["validation"] += "; CSharpScript registered"
+        print(f"Verified four local NuGet packages at {package_version}.", flush=True)
     else:
         manifest["validation"] += "; no CSharpScript"
     manifest_path = MANIFEST.with_name(f"{log_prefix}{MANIFEST.name}")
@@ -277,15 +313,29 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", nargs="?", choices=("build", "package", "all"), default="build")
     parser.add_argument("--dotnet", action="store_true", help="Build the .NET editor and local NuGet packages")
+    parser.add_argument("--doc-locale", choices=("en", "zh_Hans"), help="Language of .NET API documentation (default: zh_Hans)")
     parser.add_argument("--jobs", type=positive_jobs, default=min(os.cpu_count() or 1, 16))
     args = parser.parse_args()
     if args.dotnet and args.action != "build":
         parser.error("--dotnet is supported by the build action")
+    if args.doc_locale == "zh_Hans" and not args.dotnet:
+        parser.error("--doc-locale zh_Hans requires --dotnet")
     try:
-        if args.action in ("build", "all"):
-            build(args.jobs, args.dotnet)
-        if args.action in ("package", "all"):
-            package()
+        if sys.platform != "win32":
+            raise RuntimeError("This entry point builds Windows with MSVC; run it from Windows.")
+        import msvcrt
+
+        OUTPUT.mkdir(parents=True, exist_ok=True)
+        with (OUTPUT / "windows-build.lock").open("a+b") as lock:
+            lock.seek(0)
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as error:
+                raise RuntimeError("Another Windows editor build or package operation is already running.") from error
+            if args.action in ("build", "all"):
+                build(args.jobs, args.dotnet, args.doc_locale)
+            if args.action in ("package", "all"):
+                package()
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

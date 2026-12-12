@@ -42,6 +42,8 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/os/os.h"
+#include "core/string/translation_server.h"
+#include "editor/translations/editor_translation.h"
 #include "main/main.h"
 
 StringBuilder &operator<<(StringBuilder &r_sb, const String &p_string) {
@@ -180,12 +182,15 @@ void BindingsGenerator::TypeInterface::postsetup_enum_type(BindingsGenerator::Ty
 	r_enum_itype.class_doc = &EditorHelp::get_doc_data()->class_list[r_enum_itype.proxy_name];
 }
 
+static bool translate_csharp_docs = false;
+
 static String fix_doc_description(const String &p_bbcode) {
 	// This seems to be the correct way to do this. It's the same EditorHelp does.
 
-	return p_bbcode.dedent()
+	const String description = p_bbcode.dedent()
 			.remove_chars("\r")
 			.strip_edges();
+	return translate_csharp_docs ? String(TranslationServer::get_singleton()->get_doc_domain()->translate(description, StringName())) : description;
 }
 
 String BindingsGenerator::bbcode_to_text(const String &p_bbcode, const TypeInterface *p_itype) {
@@ -197,7 +202,7 @@ String BindingsGenerator::bbcode_to_text(const String &p_bbcode, const TypeInter
 
 	DocTools *doc = EditorHelp::get_doc_data();
 
-	String bbcode = p_bbcode;
+	String bbcode = translate_csharp_docs ? fix_doc_description(p_bbcode) : p_bbcode;
 
 	StringBuilder output;
 
@@ -257,7 +262,7 @@ String BindingsGenerator::bbcode_to_text(const String &p_bbcode, const TypeInter
 		} else if (tag.begins_with("method ") || tag.begins_with("constructor ") || tag.begins_with("operator ") || tag.begins_with("member ") || tag.begins_with("signal ") || tag.begins_with("enum ") || tag.begins_with("constant ") || tag.begins_with("theme_item ") || tag.begins_with("param ")) {
 			const int tag_end = tag.find_char(' ');
 			const String link_tag = tag.substr(0, tag_end);
-			const String link_target = tag.substr(tag_end + 1).lstrip(" ");
+			const String link_target = tag.substr(tag_end + 1).strip_edges();
 
 			const Vector<String> link_target_parts = link_target.split(".");
 
@@ -572,7 +577,7 @@ String BindingsGenerator::bbcode_to_xml(const String &p_bbcode, const TypeInterf
 		} else if (tag.begins_with("method ") || tag.begins_with("constructor ") || tag.begins_with("operator ") || tag.begins_with("member ") || tag.begins_with("signal ") || tag.begins_with("enum ") || tag.begins_with("constant ") || tag.begins_with("theme_item ") || tag.begins_with("param ")) {
 			const int tag_end = tag.find_char(' ');
 			const String link_tag = tag.substr(0, tag_end);
-			const String link_target = tag.substr(tag_end + 1).lstrip(" ");
+			const String link_target = tag.substr(tag_end + 1).strip_edges();
 
 			const Vector<String> link_target_parts = link_target.split(".");
 
@@ -5245,6 +5250,12 @@ void BindingsGenerator::_initialize() {
 static String generate_all_glue_option = "--generate-mono-glue";
 
 static void handle_cmdline_options(String glue_dir_path) {
+	const String locale = Main::get_locale_override();
+	if (!locale.is_empty() && locale != "en") {
+		load_doc_translations(locale);
+		translate_csharp_docs = true;
+	}
+
 	BindingsGenerator bindings_generator;
 	bindings_generator.set_log_print_enabled(true);
 

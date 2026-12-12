@@ -441,12 +441,11 @@ namespace GodotTools
                                      ?? throw new InvalidOperationException("Cannot open C# project.");
 
                 ProjectUtils.UpgradeProjectIfNeeded(msbuildProject, GodotSharpDirs.ProjectAssemblyName);
+                string projectDir = Path.GetDirectoryName(GodotSharpDirs.ProjectCsProjPath)!;
+                ProjectGenerator.ConfigureLocalNuGetSourceIfNeeded(projectDir, GodotSharpDirs.DataEditorToolsDir);
 
                 if (msbuildProject.HasUnsavedChanges)
                 {
-                    string projectDir = Path.GetDirectoryName(GodotSharpDirs.ProjectCsProjPath)!;
-                    ProjectGenerator.ConfigureLocalNuGetSourceIfNeeded(projectDir, GodotSharpDirs.DataEditorToolsDir);
-
                     // Save a copy of the project before replacing it
                     FileUtils.SaveBackupCopy(GodotSharpDirs.ProjectCsProjPath);
 

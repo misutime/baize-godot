@@ -1,0 +1,517 @@
+<?xml version='1.0' encoding='utf-8'?>
+<translations>
+  <!-- C# extensions and common C#-specific library APIs. -->
+  <member name="M:Godot.Node.GetNode(Godot.NodePath)">
+    <param name="path">相对于当前节点的路径，或从场景树根节点开始的绝对路径。</param>
+    <returns>指定路径处的节点。路径无效时记录错误并返回 <see langword="null" />。</returns>
+  </member>
+  <member name="M:Godot.Node.GetNodeOrNull(Godot.NodePath)">
+    <param name="path">要查找的节点路径。</param>
+    <returns>指定路径处的节点。找不到时返回 <see langword="null" />，并且不记录错误。</returns>
+  </member>
+  <member name="M:Godot.Node.GetNode``1(Godot.NodePath)">
+    <summary source-sha256="a161fbd68bf48acad5d1ceae0cf67a05d54fb807eb922fb39d2b0a3f18f22f50">获取指定路径处的节点并将其转换为 <typeparamref name="T" />。路径可以相对于当前节点，也可以从场景树根节点开始。绝对路径仅在当前节点已进入场景树时有效。找不到节点时记录错误并返回 <see langword="null" />。</summary>
+    <example source-sha256="29f59b33ee784274122ec111fd000dedad8e56fb1127274d2e2e92c6f8cd4c1a">例如，当前节点是 Character 时，可以用 <c>GetNode&lt;Node&gt;("Sword")</c> 查找子节点，用 <c>GetNode&lt;Node&gt;("Backpack/Dagger")</c> 查找后代，也可以从根节点按绝对路径查找。</example>
+    <param name="path" source-sha256="dbe35e6c31762d808859632b3f5af5f2e5ecc8c2f48526d6ff686e84ee05383b">要获取的节点路径。</param>
+    <typeparam name="T" source-sha256="6a44f945b1639c18f10ed081a53fc2d87ae39fa1fa4094b91840538b3fead3e5">要将节点转换成的类型，应派生自 <see cref="T:Godot.Node" />。</typeparam>
+    <returns source-sha256="8e11426dfe7bacea193830fa552af65c6c948e304423cce4f798e6a849342348">指定类型的节点。找不到时返回 <see langword="null" />。</returns>
+    <exception cref="T:System.InvalidCastException" source-sha256="ca78fcd651c3785e65ef9e27a59eab6d48e4a945f8d5a30451dff946f840ae20">找到的节点无法转换成 <typeparamref name="T" />。</exception>
+  </member>
+  <member name="M:Godot.Node.GetNodeOrNull``1(Godot.NodePath)">
+    <summary source-sha256="77bc6bb449c9c06d57f5c5b6a22922c63e0b142e6dd90706be7d5a623381f6a3">获取指定路径处的节点并将其转换为 <typeparamref name="T" />。路径未指向有效节点时返回 <see langword="null" />，并且不记录错误。</summary>
+    <example source-sha256="29f59b33ee784274122ec111fd000dedad8e56fb1127274d2e2e92c6f8cd4c1a">例如，用 <c>GetNodeOrNull&lt;Node&gt;("Backpack/Dagger")</c> 查找可选的后代节点。</example>
+    <param name="path" source-sha256="dbe35e6c31762d808859632b3f5af5f2e5ecc8c2f48526d6ff686e84ee05383b">要获取的节点路径。</param>
+    <typeparam name="T" source-sha256="6a44f945b1639c18f10ed081a53fc2d87ae39fa1fa4094b91840538b3fead3e5">要将节点转换成的类型，应派生自 <see cref="T:Godot.Node" />。</typeparam>
+    <returns source-sha256="b3e8a2979e9ff881d6f8b8526b421525904a3ae35c21af44328f597ee364d304">指定路径处的节点，或在找不到时返回 <see langword="null" />。</returns>
+  </member>
+  <member name="T:Godot.Vector2">
+    <summary source-sha256="ebaa7abc0b07959074250303e313327d02f634aad52767106919a77ab0e0a2b4">使用浮点分量表示的二维向量，可用于二维位置、方向和偏移。</summary>
+  </member>
+  <member name="T:Godot.Vector3">
+    <summary source-sha256="79e4171e5755002c9ea98b1f445bf374261d8095571f183aa047aa4fd1c27430">使用浮点分量表示的三维向量，可用于三维位置、方向和偏移。</summary>
+  </member>
+  <member name="T:Godot.Vector4">
+    <summary source-sha256="ccfffef0006242843979fd1a1791f8d103f40b205186f4b8a0a57b76a1c5f0ac">使用四个浮点分量表示的向量。</summary>
+  </member>
+  <member name="M:Godot.Vector2.Normalized">
+    <summary source-sha256="eeefac064c96e819e8a376066b0457c33d8f7d04053b13e8702f85e933f3efe4">按比例缩放此向量，使其长度为 1。零向量返回零向量。</summary>
+    <returns source-sha256="19814ad9d8ce3478206cd5b8b5c6c49358356d2ddf3b847e1c3c28b204bee122">归一化后的向量。</returns>
+  </member>
+  <member name="M:Godot.Vector3.Normalized">
+    <summary source-sha256="eeefac064c96e819e8a376066b0457c33d8f7d04053b13e8702f85e933f3efe4">按比例缩放此向量，使其长度为 1。等价于用向量除以它的长度。零向量返回零向量。</summary>
+    <returns source-sha256="19814ad9d8ce3478206cd5b8b5c6c49358356d2ddf3b847e1c3c28b204bee122">归一化后的向量。</returns>
+  </member>
+  <member name="M:Godot.Vector4.Normalized">
+    <summary source-sha256="eeefac064c96e819e8a376066b0457c33d8f7d04053b13e8702f85e933f3efe4">按比例缩放此向量，使其长度为 1。零向量返回零向量。</summary>
+    <returns source-sha256="19814ad9d8ce3478206cd5b8b5c6c49358356d2ddf3b847e1c3c28b204bee122">归一化后的向量。</returns>
+  </member>
+  <member name="M:Godot.Vector3.Length">
+    <summary source-sha256="f39a352bfefd2ff9445b004e53f5ee3e0bc12f256cee3206ba79963fc84a3f96">计算此向量的长度，也就是它到原点的欧几里得距离。</summary>
+    <returns source-sha256="3d8ee1782bac8c75d18af69afae60e4fac1b210ede030e845313ae28d3807817">向量的长度。</returns>
+  </member>
+  <member name="M:Godot.Vector3.LengthSquared">
+    <summary source-sha256="e58ea20e3b17ae82c82018e0bba32e9fc9f0e40303ccdea1120472700539b6d6">计算向量长度的平方。只需比较长度时，可用此方法省去开平方。</summary>
+    <returns source-sha256="9febc98c82ced4af6065c786c9a05dd0b9d963ddb55bed97b979399834811280">向量长度的平方。</returns>
+  </member>
+  <member name="M:Godot.Vector3.Dot(Godot.Vector3)">
+    <summary source-sha256="8a29bb9c545b4ba65e8ba5f472c4f2d02cbcf1185f992ff118c16bb94484bb44">计算此向量与 <paramref name="with" /> 的点积。</summary>
+    <param name="with" source-sha256="010bdc83abfd2d1fefb51d219660a4ab2edbceb9124aa5af3d24560f36f12519">参与点积的另一个向量。</param>
+    <returns source-sha256="5438b27d519adab6156bfb5721274909761b5ec0274a2e6fc88a55667b037a9b">两个向量的点积。</returns>
+  </member>
+  <member name="M:Godot.Vector3.Cross(Godot.Vector3)">
+    <summary source-sha256="747c3abfa8a5838841a5f47d628452df228f515bbca367701bfbc34cf65e58ce">计算此向量与 <paramref name="with" /> 的叉积。</summary>
+    <param name="with" source-sha256="40994c832c161e9c5dc99c910d00c48633f7cbd1c857cfea3425033037e6ea4e">参与叉积的另一个向量。</param>
+    <returns source-sha256="d8c533e37fe649f3aace4123ef3db9e35b344229fb9bbe3f601ddbcc650b4574">垂直于两个输入向量的叉积向量。</returns>
+  </member>
+  <member name="T:Godot.Quaternion">
+    <summary source-sha256="ddf290d6bbfaeee13a712aef41e396464c872585b3c4be55705cc5cb5a6ba769">表示三维旋转的四元数。用于表示旋转时，四元数应归一化。</summary>
+  </member>
+  <member name="T:Godot.Transform3D">
+    <summary source-sha256="fdfb280cc9461bbf6442568f6bfc0351b89517c0b2ab646f6195c1079c2ad934">三维仿射变换，由表示旋转、缩放和剪切的 <see cref="T:Godot.Basis" /> 以及作为平移的原点组成。</summary>
+  </member>
+  <member name="T:Godot.Basis">
+    <summary source-sha256="4d88b3200eb948133860f24baf34f7d0945189325a37d4b07a095115f261fac7">描述三维坐标轴的 3×3 矩阵，可表示旋转、缩放和剪切。</summary>
+  </member>
+  <member name="T:Godot.Color">
+    <summary source-sha256="b8334a85bb8798ce0367448b0bbb3a6a2e2e6f1ad7123aba1d547dab6131e0c1">由红、绿、蓝和 Alpha 四个分量表示的颜色。Alpha 表示不透明度。</summary>
+  </member>
+  <member name="T:Godot.NodePath">
+    <summary source-sha256="7d897aa8115168f3394acba6d780491988731ac50af12f68aa15ccd02c25e544">预解析的节点路径，可定位场景树中的节点及其属性或资源。</summary>
+  </member>
+  <member name="T:Godot.StringName">
+    <summary source-sha256="6a0e6799513becb7fdd49d1e219a10f2fbc24b61afb589d99bf5595b6719e818">驻留在 Godot 里的字符串名称。适合频繁比较同一个标识符或向引擎传递名称。</summary>
+  </member>
+  <member name="T:Godot.Variant">
+    <summary>可容纳 Godot 支持的多种类型的值，用于 C# 和引擎之间的动态数据交换。</summary>
+  </member>
+  <member name="M:Godot.Variant.AsInt32">
+    <summary>将当前值转换为 32 位有符号整数。</summary>
+    <returns>转换后的 <see cref="T:System.Int32" /> 值。</returns>
+  </member>
+  <member name="T:Godot.Callable">
+    <summary source-sha256="8772301bf8cb8a997dc2036609b380930d845978351f62ec2fba19cd08395a95">表示可调用目标，可用于调用方法、绑定参数或连接信号。</summary>
+  </member>
+  <member name="T:Godot.Signal">
+    <summary source-sha256="adc8e526926b18b0ef6962aab0d414134bb229bfad6be20a47c0c5eae7e90419">标识对象及其信号名称，可用于连接、断开或等待该信号。</summary>
+  </member>
+  <member name="T:Godot.Collections.Array">
+    <summary source-sha256="a7ff771bdf7af7aab8754c40601a7058bce023ae34867541ff4ddfb38fea81c0">Godot 引擎数组的 C# 包装，每个元素为 <see cref="T:Godot.Variant" />。可用于和接受 Godot 数组的 API 交换数据。</summary>
+  </member>
+  <member name="T:Godot.Collections.Array`1">
+    <summary source-sha256="2828e4f7043044faff165c34bcd6aedaa9423affe64d73175fa43737b1267be2">带有元素类型约束的 Godot 数组。底层存储由引擎管理。</summary>
+    <typeparam name="T" source-sha256="4d73b849b6fc698a4d6ce5a456fb2fae9a4cb967a538b537460c01e129406a11">与 Godot Variant 兼容的元素类型。</typeparam>
+  </member>
+  <member name="T:Godot.Collections.Dictionary">
+    <summary source-sha256="7f75f6bfe0e33a9eebbdfa516e0837410668b4117e7c25162bd2e9f5116cd7b9">Godot 引擎字典的 C# 包装，键和值均为 <see cref="T:Godot.Variant" />。</summary>
+  </member>
+  <member name="T:Godot.Collections.Dictionary`2">
+    <summary source-sha256="6602c7dbf941e140162dd044c74208fb9a0996d3edb7ccbf5b787781d74c34b5">带有键和值类型约束的 Godot 字典。底层存储由引擎管理。</summary>
+    <typeparam name="TKey" source-sha256="5a3fb124b4e830541380d8469a62b722e62978d9b933770f6c4d82a0d21e35d9">与 Godot Variant 兼容的键类型。</typeparam>
+    <typeparam name="TValue" source-sha256="a8f36d7753aa92b0fe3d9987d6509cf6edfddbe7490c04cb63273715e3c9f8c3">与 Godot Variant 兼容的值类型。</typeparam>
+  </member>
+  <member name="P:Godot.Collections.Array.Count">
+    <summary source-sha256="9a164c5b363af6c0a523748c92809ae338ad5b78a60cfe549d74decbde1d95da">数组中的元素数量。</summary>
+  </member>
+  <member name="P:Godot.Collections.Array`1.Count">
+    <summary source-sha256="7e9516abdc2300de675305a39ac7bcc1fbd206cea51555d1179a41503c6cd6dc">数组中的元素数量。</summary>
+  </member>
+  <member name="P:Godot.Collections.Array.Item(System.Int32)">
+    <summary source-sha256="aadc5989176637222789e3e8e861673053fe4e0a375296928213b09bc26bde30">按索引读取或写入元素。</summary>
+    <param name="index">从零开始的元素索引。</param>
+    <value source-sha256="4ab0b519d46b7989344ad0657cbaa33dc74251db884d80dde32c46cdbfdc8961">指定索引处的元素。</value>
+  </member>
+  <member name="P:Godot.Collections.Array`1.Item(System.Int32)">
+    <summary source-sha256="aadc5989176637222789e3e8e861673053fe4e0a375296928213b09bc26bde30">按索引读取或写入指定类型的元素。</summary>
+    <param name="index">从零开始的元素索引。</param>
+    <value source-sha256="4ab0b519d46b7989344ad0657cbaa33dc74251db884d80dde32c46cdbfdc8961">指定索引处的元素。</value>
+  </member>
+  <member name="M:Godot.Collections.Array.Add(Godot.Variant)">
+    <summary source-sha256="6f508caa1a5af35f7591770de1bd59c9fd67208ff7259986d55ba45e318a6a55">将元素追加到数组末尾。</summary>
+    <param name="item" source-sha256="362283d19af6e1265bf8fd2323278115bb80a6a113d24c98dc3bc94c30b0a086">要追加的元素。</param>
+  </member>
+  <member name="M:Godot.Collections.Array`1.Add(`0)">
+    <summary source-sha256="56ca94b6e51f7af099e73e9e880ab435750ae2d3844ef16fa423865525f46874">将元素追加到数组末尾。</summary>
+    <param name="item" source-sha256="362283d19af6e1265bf8fd2323278115bb80a6a113d24c98dc3bc94c30b0a086">要追加的元素。</param>
+  </member>
+  <member name="M:Godot.Collections.Array.Remove(Godot.Variant)">
+    <summary source-sha256="4df6cdc3ce7aa96d14faa7d09164ee62fc7a0202b3088fd7c35ca4104f90a82a">删除第一个与 <paramref name="item" /> 相等的元素。</summary>
+    <param name="item" source-sha256="262339b21fd921d19862d3fbf699763608dc981042011bb856f8ca4146fce24a">要删除的元素。</param>
+    <returns>成功删除时为 <see langword="true" />；找不到元素时为 <see langword="false" />。</returns>
+  </member>
+  <member name="M:Godot.Collections.Array`1.Remove(`0)">
+    <summary source-sha256="20960e3b8e4c332e54c8e0fb2fea4fb077d6b30da99ff35a8f2c3f4d69f99904">删除第一个与 <paramref name="item" /> 相等的元素。</summary>
+    <param name="item" source-sha256="262339b21fd921d19862d3fbf699763608dc981042011bb856f8ca4146fce24a">要删除的元素。</param>
+    <returns source-sha256="4e78b8f364c3846e191a37f000573e354d67e01b7c14647226a9b8d348549d7b">成功删除时为 <see langword="true" />；找不到元素时为 <see langword="false" />。</returns>
+  </member>
+  <member name="T:Godot.ExportAttribute">
+    <summary source-sha256="d4449da25311974f3e95f45626dd85d7d92d2788d3bd89d9b94a2533613a439c">将标注的成员导出为 Godot 对象的属性，使其可在检查器中配置。</summary>
+  </member>
+  <member name="P:Godot.ExportAttribute.Hint">
+    <summary source-sha256="2f9986ec8c75f1b46cc87838fb05f9e5ac82c5ec36b0602a0a8c28e606046172">可选属性提示，用于决定编辑器如何显示和编辑该属性。</summary>
+  </member>
+  <member name="P:Godot.ExportAttribute.HintString">
+    <summary source-sha256="34c138d6826a844862c71647a22e596822ef4c79960a74297fd91c75f6d77531">为 <see cref="P:Godot.ExportAttribute.Hint" /> 提供额外信息的可选字符串。</summary>
+  </member>
+  <member name="M:Godot.ExportAttribute.#ctor(Godot.PropertyHint,System.String)">
+    <summary source-sha256="635e19fe0537b94bc50ad2124e04077b0da6d17b00d14eb7caa8f57bca4f33fc">创建导出特性，并指定检查器中的属性提示。</summary>
+    <param name="hint" source-sha256="f5a2b33b8da087b15edf6a2968e3e8116353cc2eabbe0398d21b1cb155c8e9d5">导出属性的提示类型。</param>
+    <param name="hintString" source-sha256="48d86f766d9fb7ef005f97413273b76911af6598053535ab8ce96c8f35d53cba">与提示类型相关的附加信息。</param>
+  </member>
+  <member name="T:Godot.SignalAttribute">
+    <summary source-sha256="f16e2f1dcc5b87fd27380f6a7cca299ca116c66c66693081bcceeb3ad4aacbe5">将 C# 委托声明标记为 Godot 信号。</summary>
+  </member>
+  <member name="T:Godot.GlobalClassAttribute">
+    <summary source-sha256="0178907defc64de3eaf33dcfd801c0a810d28f9a6ddb2b7e02c89dcf46e55ccb">将 C# 类注册为 Godot 全局脚本类，以便在编辑器中按类名选择和使用。</summary>
+  </member>
+  <member name="T:Godot.ToolAttribute">
+    <summary source-sha256="7486ee389c98122f68e7c0e110b151134dc28da1336bae3732f1af3d51ce847f">允许标注的 C# 脚本在 Godot 编辑器内执行。</summary>
+  </member>
+  <member name="M:Godot.GD.Print(System.String)">
+    <summary source-sha256="30d86b8fd1b3c18348f7b645b82aadf4237b5b6de38ba5d4cddb1c59d9c1039d">将一条消息输出到控制台。可用 <see cref="M:Godot.GD.PushError(System.String)" /> 和 <see cref="M:Godot.GD.PushWarning(System.String)" /> 区分错误与警告，它们会在编辑器调试器中显示。</summary>
+    <param name="what">要输出的消息。</param>
+  </member>
+  <member name="M:Godot.Mathf.Lerp(System.Single,System.Single,System.Single)">
+    <summary source-sha256="d75789c2950384fd6ccc7593c0e514d8e9244305080ffb533c4ef2beb937e82d">按权重在两个浮点数之间进行线性插值。权重超出 0 到 1 的区间时执行外推。</summary>
+    <param name="from" source-sha256="68f9265d441c4fc3df6cf5d91f208f7c66b5c90a1ae3e3274d4f7438f379101a">插值起点。</param>
+    <param name="to" source-sha256="8f4a156f3224be99e0ba31a68e6a25f570fc3ecd41609cde431f91e42716529b">插值终点。</param>
+    <param name="weight" source-sha256="d3222f2a060c8940b18bb96601a1875ba5563054b225b8e1f69f8a058e298afd">插值权重。0 对应起点，1 对应终点。</param>
+    <returns source-sha256="c438fe521e9e0b951eb890d176c56d48aeb7c844910a03389e0e4fc1dd93dcee">线性插值或外推的结果。</returns>
+  </member>
+  <!-- Baize resources and animation APIs. -->
+  <member name="T:Godot.SkeletonDefinition">
+    <summary>
+      <para>以文本 <c>.sk</c> 资源保存骨骼名称、父索引和局部静止变换。可通过 <see cref="M:Godot.Skeleton3D.CreateSkeletonDefinition" /> 或导入模型创建。</para>
+      <para>动画来自 <see cref="P:Godot.SkeletonDefinition.AnimationDirectory" /> 下的 <c>.skanim</c> 文件。目录直接包含的片段属于默认库，片段名取自文件名。每个一级子目录是一个同名动画库，例如 <c>Sword/Slash.skanim</c> 的播放名为 <c>Sword/Slash</c>。改名或移动文件会改变播放名。</para>
+      <para>设置了 <see cref="P:Godot.AnimationPlayer.SkeletonDefinition" /> 的动画播放器会直接使用这些动画库。</para>
+    </summary>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.#ctor">
+    <summary>创建一个空的骨骼定义资源。可用 <see cref="M:Godot.SkeletonDefinition.SetBones(Godot.Collections.Array{Godot.Collections.Dictionary})" /> 设置骨骼层级和静止变换。</summary>
+  </member>
+  <member name="P:Godot.SkeletonDefinition.AnimationDirectory">
+    <summary>动画片段所在目录，可相对于骨骼文件，也可使用 <c>res://</c> 路径。为空时使用旁边的 <c>&lt;骨骼文件名&gt;_anims</c>，首次保存骨骼时会记录该名称。</summary>
+  </member>
+  <member name="P:Godot.SkeletonDefinition.AnimationLibraries">
+    <summary>保存在骨骼文件中的动画库。导出器写入此属性，使导出的项目可以直接加载动画库；项目中的原始骨骼文件通常为空。</summary>
+  </member>
+  <member name="P:Godot.SkeletonDefinition.Bones">
+    <summary>骨骼层级和静止变换的只读快照。可用 <see cref="M:Godot.SkeletonDefinition.SetBones(Godot.Collections.Array{Godot.Collections.Dictionary})" /> 一次替换完整定义。</summary>
+  </member>
+  <member name="P:Godot.SkeletonDefinition.PreviewMesh">
+    <summary>默认动画预览用的 <c>.skmesh</c> 场景软引用。该场景的 <see cref="T:Godot.AnimationPlayer" /> 必须使用此骨骼。存在 UID 时按 UID 解析，打开动画资源工作区时会加载预览模型。</summary>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.GetAnimationDirectoryPath">
+    <summary>获取解析后的动画目录路径。</summary>
+    <returns>动画目录路径。骨骼尚未保存为文件时返回空字符串。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.HasBakedAnimationLibraries">
+    <summary>判断骨骼是否使用 <see cref="P:Godot.SkeletonDefinition.AnimationLibraries" /> 中存储的库。导出的项目和动画目录功能出现前保存的骨骼会使用这种形式。</summary>
+    <returns>使用文件中存储的动画库时返回 <see langword="true" />。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.BakeAnimationLibraries">
+    <summary>将当前动画库转换为库名到新 <see cref="T:Godot.AnimationLibrary" /> 的字典。新库引用原片段，导出器会把字典存入 <see cref="P:Godot.SkeletonDefinition.AnimationLibraries" />。</summary>
+    <returns>以库名为键的当前动画库字典。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.GetAnimationLibrary(Godot.StringName)">
+    <summary>获取指定名称的动画库。默认库始终存在，表示动画目录本身。重新扫描会原地更新同一个库；添加或删除动画通过对应的片段文件完成。</summary>
+    <param name="library">动画库的名称。空名称表示默认库。</param>
+    <returns>对应的动画库，或在库不存在时返回 <see langword="null" />。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.GetAnimationLibraryNames">
+    <summary>按字母顺序获取所有动画库名称。默认库使用空名称。</summary>
+    <returns>排序后的动画库名称数组。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.RescanAnimations">
+    <summary>重新扫描动画目录，并原地更新动画库。文件系统变化时编辑器会调用此方法。若使用烘焙动画库，则跳过扫描。</summary>
+    <returns>发现变化时返回 <see langword="true" /> 并发出 <see cref="E:Godot.SkeletonDefinition.AnimationsChanged" />。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.GetAnimationScanIssues">
+    <summary>列出动画目录下未能作为动画加载的文件。每项含 <c>path</c>、<c>reason</c> 和可读的 <c>message</c>；原因包括 <c>invalid_name</c>、<c>load_failed</c>、<c>foreign_skeleton</c> 和 <c>nested_directory</c>。</summary>
+    <returns>扫描问题的字典数组。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.GetAnimationCatalog">
+    <summary>按库名和动画名列出所有动画。每项包含 <c>name</c>（传给播放器的名称）、<c>library</c>、<c>animation</c>、<c>path</c> 和 <c>uid</c>。</summary>
+    <returns>当前动画目录的字典数组。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.SetBones(Godot.Collections.Array{Godot.Collections.Dictionary})">
+    <summary>以原子方式替换所有骨骼。每项必须包含 <c>name</c>（字符串或 StringName）、<c>parent</c>（整数）和 <c>rest</c>（Transform3D）。输入字典会被复制，父骨骼可排列在子骨骼之后。</summary>
+    <param name="bones">完整的骨骼定义数组。</param>
+    <returns>成功时返回 <see cref="F:Godot.Error.Ok" />。名称重复、为空或含 <c>:</c> 或 <c>/</c>，以及父索引无效、层级有环或变换含非有限值时返回 <see cref="F:Godot.Error.InvalidData" />。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.GetBoneCount">
+    <summary>获取骨骼定义中的骨骼数量。</summary>
+    <returns>当前定义中包含的骨骼数量。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.FindBone(Godot.StringName)">
+    <summary>按名称查找骨骼。</summary>
+    <param name="name">要查找的骨骼名称。</param>
+    <returns>骨骼索引，找不到时返回 <c>-1</c>。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.GetBoneName(System.Int32)">
+    <summary>获取指定索引处的骨骼名称。</summary>
+    <param name="index">要查询的骨骼索引。</param>
+    <returns>对应骨骼的名称。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.GetBoneParent(System.Int32)">
+    <summary>获取指定骨骼的父骨骼索引。</summary>
+    <param name="index">要查询的骨骼索引。</param>
+    <returns>父骨骼的索引。根骨骼返回 <c>-1</c>。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.GetBoneRest(System.Int32)">
+    <summary>获取骨骼相对于其父骨骼的局部静止变换。</summary>
+    <param name="index">要查询的骨骼索引。</param>
+    <returns>相对于父骨骼的静止变换。</returns>
+  </member>
+  <member name="M:Godot.SkeletonDefinition.Compare(Godot.SkeletonDefinition,System.Single)">
+    <summary>按骨骼名称比较两个定义，骨骼的存储顺序不影响比较。兼容要求名称和父子层级一致，并且局部位置及基矩阵各分量的差值都在容差内。空定义不兼容，场景根变换和动画轨道路径不参与比较。</summary>
+    <param name="other">要与此定义比较的骨骼定义。</param>
+    <param name="tolerance">局部位置和基矩阵每个分量允许的绝对差值。</param>
+    <returns>含 <c>compatible</c>、<c>hierarchy_matches</c>、<c>missing_bones</c>、<c>extra_bones</c>、<c>parent_mismatches</c> 和 <c>rest_mismatches</c> 的比较结果。骨骼列表以当前定义为基准。</returns>
+  </member>
+  <member name="E:Godot.SkeletonDefinition.AnimationsChanged">
+    <summary>扫描发现动画片段被添加、移除、重命名或移动时发出。</summary>
+  </member>
+  <member name="P:Godot.AnimationPlayer.SkeletonDefinition">
+    <summary>指定动画播放器使用的骨骼定义。设置后，播放器的动画库来自该定义的动画目录，每个库对应一个目录。</summary>
+  </member>
+  <member name="M:Godot.Skeleton3D.CreateSkeletonDefinition">
+    <summary>从当前骨骼名称、父索引和局部静止变换创建独立资源。当前播放产生的骨骼姿势和蒙皮缩放不参与生成。</summary>
+    <returns>根据当前骨骼的静止层级创建的骨骼定义。</returns>
+  </member>
+  <member name="T:Godot.AnimationTreeEditorPlugin">
+    <summary>使用原生图控件编辑 <see cref="T:Godot.AnimationTree" /> 节点的图。保存图文档时会保存所属场景。每个动画树节点可在中央标签栏中打开自己的文档。</summary>
+  </member>
+  <member name="M:Godot.AnimationTreeEditorPlugin.OpenNodeDocument(Godot.AnimationTree,System.Boolean)">
+    <summary>在中央标签栏打开场景节点的动画树图。</summary>
+  </member>
+  <member name="T:Godot.AnimationWorkbenchEditorPlugin">
+    <summary>提供中央骨骼和动画工作区、独立模型预览、时间轴、片段草稿和 GLB 资源导入。预览模型状态与保存到磁盘的资源分开。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.OpenPlayer(Godot.AnimationPlayer)">
+    <summary>为播放器实际使用的动画库打开中央文档，并预览其三维动画根节点的副本。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.OpenResource(Godot.Resource)">
+    <summary>在中央文档中打开骨骼定义或动画资源。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.SelectAnimation(Godot.StringName)">
+    <summary>按播放器使用的完整动画名称选择一个动画。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.CreateAnimationLibrary(System.String)">
+    <summary>在当前骨骼的动画目录中，为新的空动画库创建文件夹。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.RenameAnimationLibrary(Godot.StringName,System.String)">
+    <summary>重命名当前骨骼的动画库文件夹。该库中的所有动画的完整名称会随之变化。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.DeleteAnimation(Godot.StringName)">
+    <summary>将当前骨骼中指定动画的片段文件移入系统回收站。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.GetCurrentAnimation">
+    <summary>获取当前内存中的动画片段编辑结果。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.GetLastError">
+    <summary>获取最近一次编辑或保存失败的原因。没有错误时返回空字符串。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.SaveAnimation">
+    <summary>保存当前片段，并保持对资源的现有引用。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.UndoEdit">
+    <summary>撤销一次片段编辑。再次保存会把撤销后的结果写入磁盘。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.RedoEdit">
+    <summary>重做一次片段编辑。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.SetLoopMode(System.Int32)">
+    <summary>更改当前片段草稿的循环模式。此操作可撤销，保存片段时写入资源。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.SetPreviewLoop(System.Boolean)">
+    <summary>设置工作区的预览循环。切换片段时保留此设置，片段资源中的循环模式由片段本身决定。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.IsPreviewLoopEnabled">
+    <summary>获取预览是否在当前片段结束时循环。这个设置独立于片段资源中的循环模式。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.SetPreviewSpeed(System.Double)">
+    <summary>将工作区的预览速度设为最接近指定值的速度预设。切换片段时保留此设置。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.SetPlaying(System.Boolean)">
+    <summary>开始或暂停播放预览。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.Seek(System.Double)">
+    <summary>暂停预览，并在指定时间对当前片段采样。</summary>
+    <param name="time">以秒为单位的采样时间。</param>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.SetSelection(System.Double,System.Double)">
+    <summary>以秒为单位设置时间轴选择范围。</summary>
+  </member>
+  <member name="M:Godot.EditorInterface.GetAnimationWorkbench">
+    <summary>获取内置动画片段工作区，用于通过脚本编辑或导入片段。</summary>
+    <returns>内置动画片段工作区。</returns>
+  </member>
+  <member name="M:Godot.EditorInterface.GetActiveEditorDocument">
+    <summary>获取当前活动的资源文档路径。活动文档为场景时返回空字符串。</summary>
+  </member>
+  <member name="M:Godot.EditorInterface.ActivateSceneDocument">
+    <summary>请求激活当前场景文档。如果活动资源文档需要处理未保存的变更，其提供者可以保存、放弃或取消切换。</summary>
+  </member>
+  <member name="M:Godot.EditorInterface.ImportAnimationAssets(System.String,System.String,Godot.Collections.Dictionary)">
+    <summary>
+      <para>将外部 GLB 导入为项目目录中的独立资源。支持设置 <c>animation_only</c>、<c>import_animations</c>、<c>skeleton</c> 和 <c>fps</c>。将 <c>fps</c> 设为零可根据时间戳探测每个片段的帧率；正数为统一帧率。默认值是 <c>30</c>。</para>
+      <para>每次调用创建一批新资产，必要时在名称后加编号。多骨骼 GLB 遇到第一个错误时停止，已经保存的文件仍然保留。<c>metadata.skeleton_validation</c> 记录来源骨骼、该组是否完成和停止前已保存的文件。</para>
+      <para>导入后的资产独立于源 GLB，已有片段会保留。仅导入动画时需要指定骨骼，无骨骼模型会导入为普通 <see cref="T:Godot.PackedScene" />。</para>
+    </summary>
+    <param name="source">外部 GLB 文件路径。</param>
+    <param name="destination">生成资源的项目目录。</param>
+    <param name="settings">导入选项字典。</param>
+    <returns>含 <c>error</c>、<c>message</c> 和生成资产路径等 <c>metadata</c> 的结果字典。</returns>
+  </member>
+  <member name="M:Godot.EditorInterface.UpdateSkeletalMesh(System.String,System.String)">
+    <summary>从外部 GLB 更新已有 SKMesh 的 Meshes 子树。骨骼名称、层级和静止变换必须匹配。更新保留骨骼、场景根设置、动画库和动画树配置。更新模型文件前应保存场景改动。</summary>
+    <returns>结构与 <see cref="M:Godot.EditorInterface.ImportAnimationAssets(System.String,System.String,Godot.Collections.Dictionary)" /> 相同的结果字典。</returns>
+  </member>
+  <member name="P:Godot.EditorInterface.Singleton">
+    <summary>访问当前编辑器的 <see cref="T:Godot.EditorInterface" /> 单例实例。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.RebindAnimation(Godot.Animation,Godot.SkeletonDefinition,Godot.StringName)">
+    <summary>将 <c>.skanim</c> 片段绑定到指定骨骼，并以指定动画名称移入该骨骼的动画目录。</summary>
+    <param name="clip">要重新绑定的动画片段。</param>
+    <param name="skeleton">新的骨骼定义。</param>
+    <param name="animationName">在目标骨骼目录中使用的完整动画名称。</param>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.RenameAnimation(Godot.StringName,System.String)">
+    <summary>重命名当前骨骼中指定动画的片段文件。动画的播放名随之改变，使用旧名称的脚本和动画图需要更新。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.MoveAnimation(Godot.StringName,Godot.StringName)">
+    <summary>将当前骨骼中指定动画的片段文件移到目标动画库的文件夹。空库名表示默认动画库。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.SetAnimationDirectory(System.String)">
+    <summary>为当前骨骼指定另一个已存在的项目目录作为动画目录，并保存骨骼资源。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.MigrateLegacyAnimations(Godot.SkeletonDefinition)">
+    <summary>将仍由骨骼文件直接列出的旧动画移入其动画目录，按动画名命名片段，并保存骨骼。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.DeleteRange(System.Double,System.Double)">
+    <summary>删除当前草稿中的半开时间区间，以秒为单位。支持未压缩的三维变换和混合形状轨道。编辑结果需要另行保存。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.DeleteClipRange(Godot.Animation,System.Double,System.Double)">
+    <summary>返回去掉指定时间区间的动画副本。区间包含起点且不包含终点。</summary>
+    <param name="animation">要裁剪的源动画。</param>
+    <param name="first">包含在删除范围中的起始时刻。</param>
+    <param name="last">不包含在删除范围中的结束时刻。</param>
+    <returns>包含裁剪结果的字典。</returns>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.GetState">
+    <summary>以字典形式获取当前文档、动画片段、播放时间、选择范围、预览速度和循环状态、片段循环模式、修改标记和撤销深度。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.ImportFiles(System.String[],System.String,Godot.Collections.Dictionary)">
+    <summary>使用相同设置将多个外部 GLB 导入指定项目目录。导入设置参见 <see cref="M:Godot.EditorInterface.ImportAnimationAssets(System.String,System.String,Godot.Collections.Dictionary)" />。</summary>
+  </member>
+  <member name="M:Godot.AnimationWorkbenchEditorPlugin.ImportFiles(System.ReadOnlySpan{System.String},System.String,Godot.Collections.Dictionary)">
+    <inheritdoc cref="M:Godot.AnimationWorkbenchEditorPlugin.ImportFiles(System.String[],System.String,Godot.Collections.Dictionary)" />
+    <summary>使用相同设置将指定范围内的多个外部 GLB 导入指定项目目录。</summary>
+  </member>
+  <member name="P:Godot.Animation.Skeleton">
+    <summary>与此动画资源关联的可选骨骼定义。保存时使用资源 UID 和回退路径来记录关联。</summary>
+  </member>
+  <member name="P:Godot.Animation.SkeletonPath">
+    <summary>指向骨骼定义的软路径。移动资源后通过 UID 解析。导出依赖由实际使用这些资源的场景和动画播放器建立。</summary>
+  </member>
+  <member name="P:Godot.Animation.SkeletonNodePath">
+    <summary>相对于动画播放根节点的骨骼轨道路径前缀。骨骼资源导入会将它规范为 <c>Skeleton3D</c>。</summary>
+  </member>
+  <member name="M:Godot.EditorInterface.OpenAnimationNode(Godot.Node)">
+    <summary>打开动画节点对应的编辑器，行为与在场景树中双击节点一致。</summary>
+    <param name="node">要在相应编辑器中打开的节点。</param>
+  </member>
+  <member name="M:Godot.EditorInterface.OpenEditorDocument(System.String,System.String,Godot.Texture2D,Godot.Callable,Godot.Callable,Godot.Callable,Godot.Callable,Godot.Callable,System.Boolean)">
+    <summary>在原生场景标签栏中打开或激活资源文档。文档按路径去重，提供者负责激活、保存、关闭等文档操作。</summary>
+    <param name="path">用于识别文档的资源路径。</param>
+  </member>
+  <member name="M:Godot.EditorInterface.RemoveEditorDocument(System.String)">
+    <summary>在提供者清理时注销文档，跳过导航和关闭回调。用户主动关闭文档时应使用标签的关闭操作。</summary>
+  </member>
+  <member name="M:Godot.EditorInterface.SaveSceneRoot(Godot.Node)">
+    <summary>保存由指定根节点标识的已打开场景。也可保存拥有动画文档但当前未激活的场景。</summary>
+    <param name="root">要保存的已打开场景的根节点。</param>
+  </member>
+  <member name="M:Godot.EditorInterface.Set3DAssetWorkspace(Godot.Control)">
+    <summary>在中央三维编辑器中安装完整的资源工作区。插件清理时传入 <see langword="null" /> 可移除该工作区。</summary>
+  </member>
+  <member name="M:Godot.EditorInterface.Show3DAssetWorkspace(System.Boolean)">
+    <summary>在已安装的资源工作区与常规场景控件之间切换。</summary>
+  </member>
+  <member name="M:Godot.EditorInterface.SetEditorDocumentModified(System.String,System.Boolean)">
+    <summary>更新资源文档标签的未保存标记，以及“全部保存”的可用状态。</summary>
+  </member>
+  <member name="E:Godot.EditorInterface.EditorDocumentRestoreRequested">
+    <summary>恢复编辑器布局时发出，请求资源提供者注册先前保存的资源文档。</summary>
+  </member>
+  <member name="E:Godot.EditorInterface.EditorDocumentSelected">
+    <summary>接受资源文档切换后、提供者激活工作区前发出。其他提供者可在此时暂停自己的工作区。</summary>
+  </member>
+  <member name="E:Godot.EditorInterface.SceneDocumentSelected">
+    <summary>接受场景文档激活时发出，包括从资源文档返回当前场景。</summary>
+  </member>
+  <member name="T:Godot.ScriptEditor">
+    <summary>Godot 的脚本编辑器，位于与场景和动画文档并列的共享“脚本”标签中。可在同一标签内切换打开的脚本。</summary>
+  </member>
+  <member name="E:Godot.ScriptEditor.DocumentsChanged">
+    <summary>打开的文档列表或文档的修改状态发生变化时发出。</summary>
+  </member>
+  <member name="F:Godot.Vector3.X">
+    <summary source-sha256="d21861c3aab6c9fe82e4a94dc6159767bebe6e8566fa276f862e1bdebf9f7f4b">向量在 X 轴上的分量。</summary>
+  </member>
+  <member name="F:Godot.Vector3.Y">
+    <summary source-sha256="84b65236204caee26cc7b3e7970270fa3ddfdfb87f4279df872249eca03143fc">向量在 Y 轴上的分量。</summary>
+  </member>
+  <member name="F:Godot.Vector3.Z">
+    <summary source-sha256="9669148794e705563bf6f57e2b2341bdfdf5f346c789dbe8d60ade0be4afffdb">向量在 Z 轴上的分量。</summary>
+  </member>
+  <member name="P:Godot.Vector3.Zero">
+    <summary source-sha256="6cab8afecf735a4526d6365c338c8b2bb5e3dd3d2159bdd38287b54882dd878f">三个分量都为零的向量。</summary>
+  </member>
+  <member name="P:Godot.Vector3.Item(System.Int32)">
+    <summary source-sha256="d5f5166e05d88765dbcf1ddd43efd9cb7db5ab3af8952c1a6497b748ed7c0457">按索引读取或设置向量分量。</summary>
+    <param name="index">分量索引，从 0 到 2 依次表示 X、Y、Z。</param>
+    <value source-sha256="6ab731016e1ebd44b917bbc11080deb0ce6c331a5e51b7cf83779ffe032c277c">对应轴的分量。</value>
+  </member>
+  <member name="M:Godot.Vector3.DistanceTo(Godot.Vector3)">
+    <summary source-sha256="9830ff5f6237c6d51d415cc5223f5f2d95c40d0fd617f6ff82b444480f8b3c5c">计算此向量和目标向量所表示的两个点之间的欧几里得距离。</summary>
+    <param name="to" source-sha256="907b6e25278c3646671301064dc01a2f99f60da0ce75505cc2da979c919f90c2">距离的目标点。</param>
+    <returns source-sha256="30a4100af25abf74e66186a8babc99b11397873188ce3624c18e478d6cfa8337">两点之间的距离。</returns>
+  </member>
+  <member name="M:Godot.Vector3.Lerp(Godot.Vector3,System.Single)">
+    <summary source-sha256="8ebcad287cb1516a705ecaede6c2a2a75093e38f7fd5f2ea58037c2a5ffd3907">按权重在此向量与指定向量之间进行线性插值。</summary>
+    <param name="to" source-sha256="bb25d3460a2bfc86af0714fd3502b47f39eac4cfcfdb10ba82e13a806062d54f">插值终点。</param>
+    <param name="weight" source-sha256="d3222f2a060c8940b18bb96601a1875ba5563054b225b8e1f69f8a058e298afd">权重。0 对应此向量，1 对应终点。</param>
+    <returns source-sha256="84250b834724c5e6926795255846a23c6255ac486cc776d9049278ae7dd00855">插值后的向量。</returns>
+  </member>
+  <member name="T:Godot.Aabb">
+    <summary source-sha256="7568c66a5feafa78e6380709cf54aba9f203137d08adcaefc9ccb2dd694da0f5">由位置和尺寸定义的三维轴对齐包围盒。</summary>
+  </member>
+  <member name="T:Godot.Rect2">
+    <summary source-sha256="b30317cdc790aeca956030d9c0bbe99345410bec6dc67a7b583c0c3661771c96">用浮点位置和尺寸定义的二维轴对齐矩形。</summary>
+  </member>
+  <member name="T:Godot.Rect2I">
+    <summary source-sha256="90c310cfc6f6059186c16dace07df2c9be83474b473a74f95c0bd150415184dd">用整数位置和尺寸定义的二维轴对齐矩形。</summary>
+  </member>
+  <member name="T:Godot.Rid">
+    <summary source-sha256="770a93dfddccabdbe9d211243b87b39bf007ab9b693cb3b4d9f2e5684a7abb65">用于标识 Godot 底层服务器资源的不透明资源 ID。</summary>
+  </member>
+  <member name="M:Godot.StringExtensions.CompareTo(System.String,System.String,System.Boolean)">
+    <summary>比较两个字符串，返回表示它们在排序中相对位置的整数。</summary>
+    <param name="instance">要比较的字符串。</param>
+    <param name="to">另一个要比较的字符串。</param>
+    <param name="caseSensitive">为 <see langword="true" /> 时区分大小写。</param>
+    <returns>负数表示前者排在后者之前，零表示相等，正数表示前者排在后者之后。</returns>
+  </member>
+  <member name="M:Godot.GD.Load(System.String)">
+    <summary source-sha256="e61547d6213aca4306b0dbfa69d7289f95716429a54a71bafa0e6dfce4ecbd23">从指定路径加载 Godot 资源。</summary>
+    <param name="path" source-sha256="26161590e03691e64db1cf7b56020fcbf7adbdd53a8195df2d0fabfd8b9f0157">要加载的资源路径。</param>
+    <returns source-sha256="c6830807b06e8ac5a57a173803fd5608d01e9c5a75cefd600d66a3e9bd462f7c">加载的资源，加载失败时返回 <see langword="null" />。</returns>
+  </member>
+  <member name="M:Godot.GD.Load``1(System.String)">
+    <summary source-sha256="e61547d6213aca4306b0dbfa69d7289f95716429a54a71bafa0e6dfce4ecbd23">从指定路径加载资源，并将结果转换为 <typeparamref name="T" />。</summary>
+    <param name="path" source-sha256="26161590e03691e64db1cf7b56020fcbf7adbdd53a8195df2d0fabfd8b9f0157">要加载的资源路径。</param>
+    <typeparam name="T" source-sha256="996c7553b9dc88a9dc602f86a806d169b442fb91c4709458d0f1714d65af1c80">期望的资源类型，必须派生自 <see cref="T:Godot.Resource" />。</typeparam>
+    <returns>加载后的资源，或在加载失败时返回 <see langword="null" />。</returns>
+  </member>
+</translations>
