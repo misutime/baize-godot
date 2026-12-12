@@ -104,17 +104,6 @@ void SpinBox::_update_text(bool p_only_update_if_value_changed) {
 		}
 		return;
 	}
-	if (!line_edit->is_editing() && !format.is_empty() && !use_default_format) {
-		const Variant current_value = get_value();
-		bool error = false;
-		const String text = _get_xl_format().sprintf(Span(&current_value, 1), &error);
-		if (error) {
-			line_edit->set_text_with_selection(RTR("<Invalid>"));
-			return;
-		}
-		line_edit->set_text_with_selection(text);
-		return;
-	}
 
 	const int decimals = Math::range_step_decimals(get_step());
 	const String number = String::num(get_value(), decimals);
@@ -137,7 +126,14 @@ void SpinBox::_update_text(bool p_only_update_if_value_changed) {
 			}
 		}
 		if (!format.is_empty()) {
-			const Variant current_value = value;
+			Variant current_value;
+			if (use_default_format) {
+				// %s format displays the number as is.
+				current_value = value;
+			} else {
+				current_value = get_value();
+			}
+
 			bool error = false;
 			value = _get_xl_format().sprintf(Span(&current_value, 1), &error);
 			if (!error && !plural_format.is_empty() && (plural_format.contains("%s") != use_default_format)) {
@@ -233,6 +229,11 @@ void SpinBox::_text_changed(const String &p_string) {
 	if (update_on_text_changed && !text.begins_with(".")) {
 		line_edit->set_caret_column(cursor_pos);
 	}
+}
+
+void SpinBox::_focus_entered() {
+	line_edit->set_focus_next(find_next_valid_focus()->get_path());
+	line_edit->set_focus_previous(find_prev_valid_focus()->get_path());
 }
 
 String SpinBox::_get_xl_format() const {
@@ -601,6 +602,10 @@ void SpinBox::_notification(int p_what) {
 			connect(CoreStringName(changed), callable_mp(this, &SpinBox::_update_buttons_state_for_current_value));
 		} break;
 
+		case NOTIFICATION_FOCUS_ENTER: {
+			line_edit->grab_focus();
+		} break;
+
 		case NOTIFICATION_VISIBILITY_CHANGED:
 			drag.allowed = false;
 			[[fallthrough]];
@@ -701,6 +706,7 @@ void SpinBox::set_format_with_plural(const String &p_format, const String &p_plu
 	}
 	format = p_format;
 	plural_format = p_plural;
+	use_default_format = p_format.contains("%s");
 
 	_update_text();
 	update_configuration_warnings();
@@ -943,10 +949,14 @@ void SpinBox::_bind_methods() {
 }
 
 SpinBox::SpinBox() {
+	set_focus_mode(FOCUS_ALL);
+
 	line_edit = memnew(SpinBoxLineEdit);
 	line_edit->set_emoji_menu_enabled(false);
+	line_edit->set_focus_mode(FOCUS_CLICK);
 	line_edit->set_use_parent_material(true);
 	add_child(line_edit, false, INTERNAL_MODE_FRONT);
+	line_edit->connect(SceneStringName(focus_entered), callable_mp(this, &SpinBox::_focus_entered));
 
 	line_edit->set_theme_type_variation("SpinBoxInnerLineEdit");
 	line_edit->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);

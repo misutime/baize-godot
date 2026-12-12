@@ -293,7 +293,7 @@ public:
 	void _optimize_animations(AnimationPlayer *anim, float p_max_vel_error, float p_max_ang_error, int p_prc_error);
 	void _compress_animations(AnimationPlayer *anim, int p_page_size_kb);
 
-	Error _save_scene_as_mesh_library(const String &p_source_file, const String &p_save_path, Node *p_godot_scene, const HashMap<StringName, Variant> &p_options, int p_flags);
+	Error _save_scene_as_mesh_library(const String &p_save_path, Node *p_godot_scene, const HashMap<StringName, Variant> &p_options, int p_flags);
 	Error _save_scene_as_single_mesh(const String &p_source_file, const String &p_save_path, Node *p_godot_scene, const HashMap<StringName, Variant> &p_options, int p_flags);
 
 	Error _prepare_skeletal_assets(Node *p_scene, const String &p_source, const HashMap<StringName, Variant> &p_options, const Dictionary &p_node_data, Vector<Ref<PackedScene>> &r_assets, Array &r_reports);

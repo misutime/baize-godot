@@ -182,10 +182,9 @@ public:
 
 		primary_grid_step_x = memnew(SpinBox);
 		primary_grid_step_x->set_min(1);
-		primary_grid_step_x->set_step(1);
 		primary_grid_step_x->set_max(SPIN_BOX_GRID_RANGE);
 		primary_grid_step_x->set_allow_greater(true);
-		primary_grid_step_x->set_format_with_plural("%d step", "%d steps"); // TTRN("%s step", "%s steps")
+		primary_grid_step_x->set_format_with_plural("%s step", "%s steps"); // TTRN("%s step", "%s steps")
 		primary_grid_step_x->set_format_auto_translate_mode(AUTO_TRANSLATE_MODE_INHERIT);
 		primary_grid_step_x->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		primary_grid_step_x->set_select_all_on_focus(true);
@@ -194,10 +193,9 @@ public:
 
 		primary_grid_step_y = memnew(SpinBox);
 		primary_grid_step_y->set_min(1);
-		primary_grid_step_y->set_step(1);
 		primary_grid_step_y->set_max(SPIN_BOX_GRID_RANGE);
 		primary_grid_step_y->set_allow_greater(true);
-		primary_grid_step_y->set_format_with_plural("%d step", "%d steps"); // TTRN("%s step", "%s steps")
+		primary_grid_step_y->set_format_with_plural("%s step", "%s steps"); // TTRN("%s step", "%s steps")
 		primary_grid_step_y->set_format_auto_translate_mode(AUTO_TRANSLATE_MODE_INHERIT);
 		primary_grid_step_y->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 		primary_grid_step_y->set_select_all_on_focus(true);
@@ -834,7 +832,7 @@ void CanvasItemEditor::_add_node_pressed(int p_result) {
 			add_node_dialog->popup_create(true);
 		} break;
 		case ADD_INSTANCE: {
-			EditorNode::get_singleton()->get_quick_open_dialog()->popup_dialog(Vector<StringName>{ "PackedScene" }, callable_mp(this, &CanvasItemEditor::_instantiate_scene));
+			EditorNode::get_singleton()->get_quick_open_dialog()->popup_dialog_for_instantiating_scenes(callable_mp(this, &CanvasItemEditor::_instantiate_scene));
 		} break;
 		case ADD_PASTE: {
 			EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
@@ -2602,6 +2600,7 @@ void CanvasItemEditor::_update_editor_settings() {
 
 	ci_manipulator->set_grab_distance(EDITOR_GET("editors/polygon_editor/point_grab_radius"));
 	ci_manipulator->set_shortcut(CanvasItemManipulator::SHORTCUT_CANCEL_TRANSFORM, ED_GET_SHORTCUT("canvas_item_editor/cancel_transform"));
+	ci_manipulator->set_handle_scale(EDITOR_GET("interface/touchscreen/scale_gizmo_handles"));
 
 	resample_delay = EDITOR_GET("editors/2d/auto_resample_delay");
 	resample_timer->set_wait_time(resample_delay);
